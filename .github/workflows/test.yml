@@ -17,3 +17,26 @@ jobs:
       - run: npm ci
       - run: npm ci --prefix server
       - run: npm test
+
+  distributed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+          cache-dependency-path: services/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci && npm ci --prefix server
+      - run: cd services && go test -race ./... && go vet ./...
+      - run: make engine && ./build/chess-cli test full && node benchmarks/differential.cjs
+      - run: docker compose up -d --build
+      - run: curl --fail --retry 30 --retry-delay 2 --retry-all-errors http://localhost:3001/readyz
+      - run: node benchmarks/matches.cjs
+      - if: failure()
+        run: docker compose logs
+      - if: always()
+        run: docker compose down

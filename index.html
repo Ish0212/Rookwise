@@ -12,7 +12,7 @@
   <header class="site-header"><a class="brand" href="#play" aria-label="Rookwise home"><span class="brand-mark">♞</span>Rook<span class="brand-light">wise</span></a><nav class="header-navigation" aria-label="Main navigation"><a href="#play" data-view-link="play">Play</a><a href="#training" data-view-link="training">Train</a><a href="#personal-partner" data-view-link="partner">Opponent</a></nav><span class="source-link">Local practice</span></header>
   <main>
     <section id="play" aria-label="Play chess">
-    <div class="page-heading"><h1>Play against the computer</h1><button id="new-game" class="button primary">New game</button></div>
+    <div class="page-heading"><h1>Play against the computer</h1><button hidden id="open-online" class="button secondary">Play online</button><button id="new-game" class="button primary">New game</button></div>
     <div class="game-layout">
       <section class="play-area" aria-label="Chess game">
         <div class="player-strip"><div class="avatar engine-avatar">♞</div><div><h2>Rookwise <span class="tag" id="level-tag">MEDIUM</span></h2><p id="opponent-detail">Your practice partner · Black pieces</p></div><span class="player-indicator" id="engine-indicator">●</span></div>
@@ -34,5 +34,37 @@
   <dialog id="promotion-dialog" aria-labelledby="promotion-title"><h2 id="promotion-title">Promote pawn</h2><p>Choose a piece for your pawn.</p><div id="promotion-options" class="promotion-options"></div><button id="cancel-promotion" class="button secondary">Cancel</button></dialog>
   <dialog id="resign-dialog" aria-labelledby="resign-title"><h2 id="resign-title">Resign this game?</h2><p>This ends the game as a loss. Your moves will still count toward your performance estimate.</p><div class="training-actions"><button id="cancel-resign" class="button secondary">Keep playing</button><button id="confirm-resign" class="button primary">Resign game</button></div></dialog>
   <div class="sr-only" id="announcement" aria-live="polite"></div>
+  <dialog id="online" aria-labelledby="online-title">
+    <div class="dialog-top"><h2 id="online-title">Rated chess · 5+0</h2><button id="close-online" class="icon-button" aria-label="Close online play">×</button></div>
+    <form id="online-login">
+      <label>Username<input name="username" autocomplete="username" required pattern="[a-zA-Z0-9_]{3,24}" placeholder="3–24 letters, digits or _"></label>
+      <label>Password<input type="password" name="password" autocomplete="current-password" required minlength="8" maxlength="72" placeholder="At least 8 characters"></label>
+      <div class="training-actions"><button class="button primary" value="login">Sign in</button><button class="button secondary" value="register">Register</button></div>
+    </form>
+    <section id="online-account" hidden>
+      <strong id="online-name"></strong>
+      <div class="training-actions">
+        <button id="queue" class="button primary">Find rated game</button>
+        <button id="my-games" class="text-button">My games</button>
+        <button id="sync-local" class="text-button">Sync this game &amp; puzzles</button>
+        <button id="logout" class="text-button">Sign out</button>
+      </div>
+    </section>
+    <p id="online-status" role="status">Sign in to play. Rated clocks continue if you leave.</p>
+    <section id="live" hidden>
+      <div class="dialog-top"><strong id="clock-them"></strong><span id="live-turn"></span></div>
+      <div class="board" id="live-board" aria-label="Rated chess board"></div>
+      <strong id="clock-me"></strong>
+      <div id="live-promotion" hidden>Promote to
+        <button data-piece="q">Queen</button><button data-piece="r">Rook</button>
+        <button data-piece="b">Bishop</button><button data-piece="n">Knight</button>
+      </div>
+      <div class="training-actions" id="live-actions"><button id="offer" class="button secondary">Offer draw</button><button id="live-resign" class="button secondary">Resign</button></div>
+      <p id="live-moves"></p>
+    </section>
+    <button id="rankings" class="text-button">Leaderboard</button>
+    <div id="online-list"></div>
+  </dialog>
+  <script type="module" src="/online.js"></script>
 </body>
 </html>

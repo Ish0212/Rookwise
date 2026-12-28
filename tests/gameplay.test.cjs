@@ -58,7 +58,12 @@ async function browser(t, saved, extraStorage = {}) {
   await main.evaluate();
   await tick();
   const $ = selector => window.document.querySelector(selector);
-  return { window, requests, downloads, modules, $, click: selector => { assert.ok($(selector), selector); $(selector).click(); },
+  return { window, requests, downloads, modules, $, async loadOnline() {
+    const mod = getModule(path.join(root, 'online.js'));
+    await mod.link(link);
+    await mod.evaluate();
+    await tick();
+  }, click: selector => { assert.ok($(selector), selector); $(selector).click(); },
     saved: () => JSON.parse(window.localStorage.getItem(key)) };
 }
 
@@ -368,4 +373,31 @@ test('numeric practice settings use move quality, deduplicate games, and preserv
   const restored = reloaded.modules.get(path.join(root, 'personal.js')).namespace;
   assert.equal(restored.engineOptions().rating, 800);
   assert.equal(restored.engineOptions().style, 'attacking');
+});
+
+test('online reconnect renders server state and submits moves without replacing practice', async t => {
+  const app = await browser(t, session(['e4','e5']));
+  const before = app.saved();
+  let socket, sent;
+  app.window.WebSocket = class {
+    static OPEN = 1;
+    readyState = 1;
+    constructor() { socket = this; }
+    send(raw) { sent = JSON.parse(raw); }
+  };
+  app.window.fetch = async () => ({ok:true, json:async () => ({Name:'alice',Rating:1200})});
+  await app.loadOnline();
+  const game = { ID:'test', Players:['alice','bob'], Ratings:[1200,1200], Clock:[300000,300000],
+    Deadline:Date.now()+300000, FEN:new Chess().fen(), Revision:0, Turn:0, Result:'' };
+  await socket.onmessage({data:JSON.stringify({game,now:Date.now()})});
+  assert.equal(app.$('#online').open,true);
+  assert.equal(app.window.document.querySelectorAll('#live-board .square').length,64);
+  app.click('#live-board [aria-label^="e2"]');
+  app.click('#live-board [aria-label^="e4"]');
+  assert.deepEqual(sent,{Type:'move',Move:'e2e4',ID:'test',Revision:0});
+  assert.deepEqual(app.saved(),before);
+  assert.equal(app.$('#live-actions').hidden,false);
+  await socket.onmessage({data:JSON.stringify({game:{...game,Result:'1-0',Reason:'resignation'},now:Date.now()})});
+  assert.equal(app.$('#live-actions').hidden,true);
+  assert.match(app.$('#live-turn').textContent,/resignation/);
 });

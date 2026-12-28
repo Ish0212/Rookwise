@@ -1,0 +1,25 @@
+syntax = "proto3";
+package rookwise;
+option go_package = "rookwise/pb";
+service Engine {
+  rpc Search(Position) returns (Reply);
+  rpc LegalMoves(Position) returns (Reply);
+  rpc ApplyMove(Position) returns (Reply);
+  rpc Health(Position) returns (Reply);
+}
+message Position {
+  string fen = 1;
+  string move = 2;
+  int32 rating = 3;
+  string style = 4;
+  map<string,double> preferences = 5;
+  map<string,double> habits = 6;
+}
+message Reply {
+  string move = 1;
+  string fen = 2;
+  string san = 3;
+  string terminal = 4;
+  repeated string legal = 5;
+  string key = 6;
+}

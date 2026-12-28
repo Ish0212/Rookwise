@@ -253,6 +253,7 @@ $('analyze-game').addEventListener('click', async () => {
     reports.push(report);
     const newPuzzles = found.filter(item => !puzzles.some(old => old.fen === item.fen && old.best === item.best));
     puzzles.push(...newPuzzles);
+    for (const detail of newPuzzles) window.dispatchEvent(new CustomEvent('puzzle-changed', { detail }));
     if (newPuzzles.length) puzzleIndex = puzzles.length-newPuzzles.length;
     persist(); showReport();
     message(`Review complete: ${candidates.length} moves compared. ${newPuzzles.length} new personal puzzle${newPuzzles.length === 1 ? '' : 's'} saved.${!found.length ? ' No clear practice moments found above the 1.0-pawn threshold.' : ' Your next practice positions are ready below.'}`);
@@ -319,6 +320,7 @@ function evidence() {
 function solve(from,to,promotion) {
   const puzzle=puzzles[puzzleIndex];
   puzzle.attempts = (puzzle.attempts || 0) + 1;
+  Promise.resolve().then(() => window.dispatchEvent(new CustomEvent('puzzle-changed', { detail: puzzle })));
   if(from+to+(promotion||'')!==puzzle.best) {
     persist();
     selected=null;
@@ -404,3 +406,13 @@ void (async () => {
 })();
 historyBusy(false);
 updateImportProgress();
+
+window.addEventListener('restore-puzzles', ({ detail }) => {
+  for (const item of detail) {
+    const match = puzzles.find(p => p.fen === item.fen && p.best === item.best);
+    if (!match) puzzles.push(item);
+    else if (item.attempts > match.attempts) Object.assign(match, item);
+  }
+  persist();
+  showReport();
+});

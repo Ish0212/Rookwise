@@ -1,24 +1,34 @@
 # Rookwise
 
-Open-source personal chess practice. Play our custom opponent, import your Chess.com or Lichess history, and turn real positions into puzzles.
+Practice against an adaptive C++ chess engine, play rated 5+0 games, and turn your Chess.com, Lichess or PGN history into personal puzzles. The existing Play, Train and Opponent screens remain available to guests.
 
-**Status: local prototype.** The opponent has its own search and evaluation. Its level and learned move preferences are experimental, not a trained human-move model or certified Elo rating.
+## Start the distributed application
 
-## Start
+Install Docker with Compose v2, then run from the directory containing this README.
 
-Requires Node.js 22 or newer:
+```sh
+docker compose up --build
+```
 
-    git clone https://github.com/Ish0212/Rookwise.git
-    cd Rookwise
-    npm install
-    npm --prefix server install
-    npm start
+Open **http://127.0.0.1:3001** once [readiness](http://127.0.0.1:3001/readyz) reports success. First startup builds C++, generates the server stubs, builds Go, and initializes a single-member MongoDB replica set. Only the API port is published. Copy [.env.example](.env.example) to `.env` for overrides. Use `docker compose down` to stop the stack and keep the database volume.
 
-Open **http://localhost:3001**, keeping the server running. Opening index.html directly does not work. No API keys or chess-account passwords are required.
+**Try multiplayer** in two separate browser profiles. Open **Play online**, register different usernames and select **Find rated game** on both. Each player gets five minutes without increment. The server keeps time while disconnected. Reload to rejoin. Rated games disallow takebacks. Ratings begin at 1200 with K=32 and are independent of your AI practice level.
 
-## Try the hosted demo
+**Practice-only setup** uses Node.js 22+, `npm run setup`, then `npm start`. This runs the original JavaScript opponent and browser storage without Docker or accounts. The existing Render blueprint serves this mode. Stop one mode before starting the other on port 3001.
 
-Use the [Render deploy blueprint](https://render.com/deploy?repo=https://github.com/Ish0212/Rookwise). It builds the included Dockerfile and health-checks the Node app. Render generates the public URL after you connect the public repository and deploy. The free service may sleep when idle, making the first request slower. Player data stays in each browser; no server database is configured.
+## Architecture
+
+```mermaid
+flowchart LR
+  Browser -->|HTTP and WebSocket| API[Go API]
+  API -->|gRPC| Engine[C++20 engine]
+  API -->|HTTP| Node[Node imports and Stockfish]
+  API --> DB[(MongoDB)]
+  Matcher[Go matchmaker] --> DB
+  Node --> Providers[Chess.com and Lichess]
+```
+
+The Go API serves the existing root-level frontend, validates sessions and handles live game commands. A second Go process pairs players and adjudicates expired clocks. Both share the MongoDB transaction code. The private Node service handles analysis and imports. See [service contracts and deployment](docs/services.md) and [benchmark results](benchmarks/README.md).
 
 ## Play and adapt
 
@@ -30,7 +40,7 @@ Use the [Render deploy blueprint](https://render.com/deploy?repo=https://github.
 
 ### Our opponent
 
-Gameplay uses our own bounded worker-thread engine: material and positional evaluation, shallow iterative search, and sampling among plausible moves. **Stockfish does not select gameplay moves.**
+The distributed opponent uses occupancy bitboards, legal move filtering and independent child positions. Its iterative-deepening negamax search uses alpha-beta pruning, capture ordering, quiescence and per-worker Zobrist transposition tables. Static evaluation considers material, piece placement, pawn structure, king cover and mobility. Bounded workers divide root moves at each depth. On timeout the engine uses the last complete iteration or its initial legal fallback. **Stockfish does not select gameplay moves.**
 
 Balanced, Attacking and Careful are explicit preferences. Local memory learns position-specific move frequencies and capture/check/queen tendencies. These apply small biases within the candidate-quality band. Public imports learn only the account owner's moves; PGNs learn the side selected for review.
 
@@ -56,31 +66,25 @@ Review currently compares your last 12 moves using short 450 ms searches. Import
 
 ## Storage and networking
 
-Sessions, profiles, observed moves, reports and puzzles are browser-local. Large imported libraries use IndexedDB and compact moves. If IndexedDB is unavailable, the full library lasts for the session but only 20 games persist in a localStorage fallback. Keep original PGNs.
+Guest saves, practice settings, learned preferences and imported game libraries remain local. Signed-in users save completed practice games and new or attempted puzzles to MongoDB. **Sync this game & puzzles** uploads the current saved practice PGN and local puzzle sample, then merges recent server puzzles into this browser. Local data stays on the device after logout. Use separate browser profiles on shared computers. Bulk imported libraries and reports stay local.
 
-Positions/PGNs go to your local Node server. Public imports contact Chess.com or Lichess from that server. They do not authenticate account ownership or access private games. There is no account system, cross-device sync or shared training database.
+Rated games, move history, profiles and Elo are server-owned. Of the saved player records, only leaderboard entries are public. Public imports contact the chosen provider through the private Node service. No third-party account passwords are needed.
 
-Default binding is 127.0.0.1; PORT and HOST can override it. Public source does not mean a hosted production service has been deployed. Multi-user hosting still needs identity, durable storage and operational controls.
+## Tests and development
 
-## Architecture
+```sh
+npm run setup
+npm test
+make engine
+./build/chess-cli test full
+node benchmarks/differential.cjs
+(cd services && go test -race ./... && go vet ./...)
+make bench
+```
 
-| Files | Purpose |
-| --- | --- |
-| app.js, index.html, styles.css | Gameplay, views, resignation and performance review |
-| personal.js, memory.js | Calibration, settings and observed moves |
-| training.js | Imports, local library, puzzles and evidence |
-| server/custom-engine.js | Our gameplay engine in worker threads |
-| server/stockfish-engine.js | Separate queued analysis teacher |
-| server/public-import.js | Provider pagination, filters and cursors |
-| pieces.js, licenses/ | Licensed Chessnut artwork |
+Native development uses CMake 3.20+, a C++20 compiler, Go 1.24+ and Node 22+. The checked-in Go bindings allow tests without protoc. On Linux, set `MONGOD` and `CHESS_CLI` to absolute executable paths for the temporary replica-set integration test. Set `RUN_LOAD=1` as well for disposable WebSocket and latency workloads. Use `go test -count=1 -v ./...` in services to force a fresh run.
 
-## Test and contribute
-
-    npm test
-
-Tests cover custom-engine tactics/responsiveness, real Stockfish, thousand-game pagination, provider failures, imports, stop/resume, resignation and quality-led progression. DOM tests execute actual modules using Node's experimental VM-module support. Desktop/mobile visual browser QA remains unverified in the current development environment.
-
-See [CONTRIBUTING.md](CONTRIBUTING.md), [TODO.md](TODO.md) and [PLAN.md](PLAN.md).
+CI runs frontend tests, native correctness checks, Go race tests and a Docker Compose game through checkmate. Desktop and mobile visual QA remains manual. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License and credits
 
