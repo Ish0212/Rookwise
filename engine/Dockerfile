@@ -1,5 +1,5 @@
 FROM debian:bookworm-slim AS build
-RUN apt-get update && apt-get install -y --no-install-recommends cmake g++ make libgrpc++-dev protobuf-compiler-grpc protobuf-compiler
+RUN apt-get update && apt-get install -y --no-install-recommends cmake g++ make pkg-config libgrpc++-dev libprotobuf-dev protobuf-compiler-grpc protobuf-compiler
 WORKDIR /src
 COPY proto proto
 COPY engine engine
