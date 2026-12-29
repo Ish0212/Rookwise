@@ -1,0 +1,21 @@
+cmake_minimum_required(VERSION 3.20)
+project(rookwise LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 20)
+find_package(Threads REQUIRED)
+add_executable(chess-cli cli.cpp)
+target_link_libraries(chess-cli PRIVATE Threads::Threads)
+enable_testing()
+add_test(NAME correctness COMMAND chess-cli test)
+option(RPC "Build Linux gRPC service" OFF)
+if(RPC)
+  find_package(Protobuf REQUIRED)
+  find_package(gRPC CONFIG REQUIRED)
+  set(PROTO ${CMAKE_CURRENT_SOURCE_DIR}/../proto)
+  add_custom_command(OUTPUT engine.pb.cc engine.pb.h engine.grpc.pb.cc engine.grpc.pb.h
+    COMMAND protobuf::protoc -I${PROTO} --cpp_out=. --grpc_out=.
+      --plugin=protoc-gen-grpc=$<TARGET_FILE:gRPC::grpc_cpp_plugin> engine.proto
+    DEPENDS ${PROTO}/engine.proto)
+  add_executable(engine-server server.cpp engine.pb.cc engine.grpc.pb.cc)
+  target_include_directories(engine-server PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
+  target_link_libraries(engine-server PRIVATE gRPC::grpc++ protobuf::libprotobuf)
+endif()

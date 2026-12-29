@@ -357,3 +357,21 @@ footer { display: flex; justify-content: space-between; gap: 16px; border-top: 1
 #history-progress::-webkit-progress-bar { background: #191815; border-radius: 2px; }
 #history-progress::-webkit-progress-value { background: #5aa2e8; border-radius: 2px; }
 #history-progress::-moz-progress-bar { background: #5aa2e8; }
+
+/* Online play shares the practice board's squares and piece artwork. */
+#online { max-width: min(520px, 78vh); max-height: 94dvh; overflow: auto; }
+#online [hidden], #open-online[hidden] { display: none; }
+#online-login label { display: grid; gap: 6px; margin: 12px 0; }
+#online-login input { background: #161512; color: inherit; padding: 10px; border: 1px solid #625d54; border-radius: 4px; }
+#online .training-actions { flex-wrap: wrap; align-items: center; margin-block: 10px; }
+#online-status, #live-moves, #online-list { font-size: 14px; margin-block: 12px; overflow-wrap: anywhere; }
+#live-board { margin-block: 8px; }
+#live { font-variant-numeric: tabular-nums; }
+#live-promotion button { background: #454039; padding: 8px; color: inherit; }
+#online-list summary { cursor: pointer; padding: 8px 0; }
+#open-online { margin-left: auto; margin-right: 10px; }
+@media (max-width: 650px) {
+  .page-heading:has(#open-online:not([hidden])) { flex-wrap: wrap; height: auto; row-gap: 8px; }
+  .page-heading:has(#open-online:not([hidden])) h1 { width: 100%; }
+  #open-online { margin-left: 0; }
+}

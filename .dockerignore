@@ -1,0 +1,7 @@
+.git
+.tools
+build
+**/node_modules
+**/.npm-cache
+.env
+*.log

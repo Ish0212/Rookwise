@@ -1,4 +1,6 @@
-# Rookwise backend
+# Rookwise analysis and legacy practice service
+
+Compose sets ANALYSIS_ONLY=1 and routes analysis, imports and health checks here. Go serves the UI and sends gameplay to C++ in that configuration. The standalone commands below describe practice-only mode.
 
 Run npm start from the root. Default address: 127.0.0.1:3001.
 

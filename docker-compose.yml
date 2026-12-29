@@ -1,0 +1,60 @@
+services:
+  mongo:
+    image: mongo:8.0
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
+    volumes:
+      - chess-data:/data/db
+    healthcheck:
+      test:
+        - CMD
+        - mongosh
+        - --quiet
+        - --eval
+        - "try { if (!rs.status().ok || !db.hello().isWritablePrimary) quit(1) } catch (e) { rs.initiate({_id:'rs0',members:[{_id:0,host:'mongo:27017'}]}); quit(1) }"
+      interval: 4s
+      timeout: 8s
+      retries: 25
+  engine:
+    build:
+      context: .
+      dockerfile: engine/Dockerfile
+    environment:
+      ENGINE_THREADS: ${ENGINE_THREADS:-2}
+  analysis:
+    build: .
+    environment:
+      HOST: 0.0.0.0
+      PORT: 3001
+      ANALYSIS_ONLY: "1"
+  matchmaker:
+    build:
+      context: .
+      dockerfile: services/Dockerfile
+    environment:
+      ROLE: matchmaker
+      MONGO_URI: ${MONGO_URI:-mongodb://mongo:27017/?replicaSet=rs0}
+    depends_on:
+      mongo:
+        condition: service_healthy
+  api:
+    build:
+      context: .
+      dockerfile: services/Dockerfile
+    ports:
+      - "127.0.0.1:${PORT:-3001}:3001"
+    environment:
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      MONGO_URI: ${MONGO_URI:-mongodb://mongo:27017/?replicaSet=rs0}
+      ENGINE_ADDR: engine:50051
+      ANALYSIS_URL: http://analysis:3001
+    depends_on:
+      mongo:
+        condition: service_healthy
+      engine:
+        condition: service_started
+      analysis:
+        condition: service_started
+      matchmaker:
+        condition: service_started
+volumes:
+  chess-data:

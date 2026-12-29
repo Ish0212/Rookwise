@@ -58,7 +58,12 @@ async function browser(t, saved, extraStorage = {}) {
   await main.evaluate();
   await tick();
   const $ = selector => window.document.querySelector(selector);
-  return { window, requests, downloads, modules, $, click: selector => { assert.ok($(selector), selector); $(selector).click(); },
+  return { window, requests, downloads, modules, $, async loadOnline() {
+    const mod = getModule(path.join(root, 'online.js'));
+    await mod.link(link);
+    await mod.evaluate();
+    await tick();
+  }, click: selector => { assert.ok($(selector), selector); $(selector).click(); },
     saved: () => JSON.parse(window.localStorage.getItem(key)) };
 }
 
@@ -368,4 +373,83 @@ test('numeric practice settings use move quality, deduplicate games, and preserv
   const restored = reloaded.modules.get(path.join(root, 'personal.js')).namespace;
   assert.equal(restored.engineOptions().rating, 800);
   assert.equal(restored.engineOptions().style, 'attacking');
+});
+
+test('online reconnect renders server state and submits moves without replacing practice', async t => {
+  const app = await browser(t, session(['e4','e5']));
+  const before = app.saved();
+  let socket, sent;
+  app.window.WebSocket = class {
+    static OPEN = 1;
+    readyState = 1;
+    constructor() { socket = this; }
+    send(raw) { sent = JSON.parse(raw); }
+  };
+  app.window.fetch = async () => ({ok:true, json:async () => ({Name:'alice',Rating:1200})});
+  await app.loadOnline();
+  const game = { ID:'test', Players:['alice','bob'], Ratings:[1200,1200], Clock:[300000,300000],
+    Deadline:Date.now()+300000, FEN:new Chess().fen(), Revision:0, Turn:0, Result:'' };
+  await socket.onmessage({data:JSON.stringify({game,now:Date.now()})});
+  assert.equal(app.$('#online').open,true);
+  assert.equal(app.window.document.querySelectorAll('#live-board .square').length,64);
+  app.click('#live-board [aria-label^="e2"]');
+  await socket.onmessage({data: JSON.stringify({game:{...game, Revision:1, Offer:'bob'}, now:Date.now()})});
+  assert.equal(app.$('#offer').textContent, 'Accept draw');
+  app.click('#live-board [aria-label^="e4"]');
+  assert.deepEqual(sent,{Type:'move',Move:'e2e4',ID:'test',Revision:1});
+  assert.deepEqual(app.saved(),before);
+  assert.equal(app.$('#live-actions').hidden,false);
+  await socket.onmessage({data:JSON.stringify({game:{...game,Result:'1-0',Reason:'resignation'},now:Date.now()})});
+  assert.equal(app.$('#live-actions').hidden,true);
+  assert.match(app.$('#live-turn').textContent,/resignation/);
+});
+
+test('reload restores queue and logout isolates puzzles across guest and signed-in profiles', async t => {
+  const storage = 'chessai.training.v1';
+  const fixture = (label,best) => JSON.stringify({games:[],reports:[],puzzles:[
+    {fen:new Chess().fen(),side:'w',label,best,bestSan:best.slice(2),attempts:0,solvedCount:0}
+  ]});
+  const app = await browser(t, undefined, {
+    [storage]:fixture('Guest','e2e4'),
+    [storage + '.alice']:fixture('Alice','d2d4')
+  });
+  const uploads = [];
+  app.window.WebSocket = class {static OPEN=1; readyState=1; close() {}};
+  app.window.fetch = async (url, options) => {
+    let data = {};
+    if (url === '/api/users/me') data = {Name:'alice',Rating:1200,QueueRemaining:60000};
+    if (url === '/api/auth/login') data = {Name:'bob',Rating:1200};
+    if (url === '/api/puzzles' && options.method === 'GET') data = [];
+    if (url === '/api/puzzles' && options.method === 'POST') {
+      uploads.push([options.headers['X-Rookwise-User'],JSON.parse(options.body).label]);
+    }
+    return {ok:true,json:async () => data};
+  };
+  await app.loadOnline();
+  assert.equal(app.$('#queue').textContent,'Cancel search');
+  assert.match(app.$('#puzzle-description').textContent,/Alice/);
+  app.click('[data-puzzle-square="d2"]');
+  app.click('[data-puzzle-square="d4"]');
+  await tick();
+  assert.deepEqual(uploads,[['alice','Alice']]);
+  app.click('#logout');
+  await tick();
+  assert.match(app.$('#puzzle-description').textContent,/Guest/);
+  await app.$('#online-login').onsubmit({preventDefault(){},target:app.$('#online-login'),submitter:{value:'login'}});
+  assert.equal(app.$('#puzzle-content').hidden,true);
+  app.click('#sync-local');
+  await tick();
+  assert.equal(uploads.length,1);
+  app.window.confirm = () => false;
+  app.click('#import-guest');
+  await tick();
+  assert.equal(uploads.length,1);
+  app.window.confirm = () => true;
+  app.click('#import-guest');
+  await tick();
+  assert.deepEqual(uploads,[['alice','Alice'],['bob','Guest']]);
+  const local = name => JSON.parse(app.window.localStorage.getItem(storage + name)).puzzles;
+  assert.equal(local('.alice')[0].solvedCount,1);
+  assert.equal(local('.bob')[0].label,'Guest');
+  assert.equal(local('')[0].solvedCount,0);
 });

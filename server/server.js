@@ -9,6 +9,10 @@ const { PublicImporter } = require('./public-import');
 function createApp({ engine = new CustomEngine(), analyzer = engine.analyze ? engine : new StockfishEngine(), importer = new PublicImporter() } = {}) {
   const app = express();
   app.disable('x-powered-by');
+  if (process.env.ANALYSIS_ONLY === '1') {
+    const allowed = new Set(['/healthz', '/api/analyze', '/api/import', '/api/import/username']);
+    app.use((req, res, next) => allowed.has(req.path) ? next() : res.sendStatus(404));
+  }
   app.locals.engine = engine;
   app.locals.analyzer = analyzer;
   app.get('/healthz', (req, res) => res.json({ ok: true }));
@@ -65,6 +69,7 @@ function createApp({ engine = new CustomEngine(), analyzer = engine.analyze ? en
 
   const root = path.resolve(__dirname, '..');
   // Only public game assets are served; source, dependencies, and .git stay private.
+  app.get('/online.js', (req, res) => res.type('js').send('// Online play requires the Go service.'));
   app.get(['/', '/index.html'], (req, res) => res.sendFile(path.join(root, 'index.html')));
   for (const asset of ['app.js', 'styles.css', 'training.js', 'personal.js', 'pieces.js', 'memory.js']) {
     app.get('/' + asset, (req, res) => res.sendFile(path.join(root, asset)));

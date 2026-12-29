@@ -2,3 +2,7 @@ node_modules/
 *.log
 .env
 .npm-cache/
+
+.tools/
+build/
+services/rookwise.exe

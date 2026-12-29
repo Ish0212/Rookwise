@@ -47,7 +47,14 @@ function restore() {
     $('announcement').textContent = 'The saved game could not be restored. A fresh game is ready.';
   }
 }
+let savedFinish;
 function save() {
+  if (isFinished() && history().length && savedFinish !== game) {
+    savedFinish = game;
+    const loser = resigned ? playerColor : game.turn();
+    const Result = resigned || game.isCheckmate() ? (loser === 'w' ? '0-1' : '1-0') : '1/2-1/2';
+    window.dispatchEvent(new CustomEvent('practice-finished', { detail: { PGN: game.pgn(), Result } }));
+  }
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({ pgn: game.pgn(), playerColor, difficulty, orientation, resigned }));
   } catch { storageAvailable = false; }
