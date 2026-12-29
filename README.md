@@ -66,7 +66,7 @@ Review currently compares your last 12 moves using short 450 ms searches. Import
 
 ## Storage and networking
 
-Guest saves, practice settings, learned preferences and imported game libraries remain local. Signed-in users save completed practice games and new or attempted puzzles to MongoDB. **Sync this game & puzzles** uploads the current saved practice PGN and local puzzle sample, then merges recent server puzzles into this browser. Local data stays on the device after logout. Use separate browser profiles on shared computers. Bulk imported libraries and reports stay local.
+Guest saves, practice settings, learned preferences and imported game libraries remain local. Signed-in users save completed practice games and new or attempted puzzles to MongoDB. **Sync this game & puzzles** saves the current practice PGN and merges recent puzzles for the signed-in account. Each account has a separate local training library, reports and puzzles. **Import guest puzzles** asks for confirmation before copying guest puzzles to the active account. Signing out restores the guest training room. Practice board saves and opponent settings remain device-wide. Use separate browser profiles on shared computers. Bulk imported libraries and reports stay local.
 
 Rated games, move history, profiles and Elo are server-owned. Of the saved player records, only leaderboard entries are public. Public imports contact the chosen provider through the private Node service. No third-party account passwords are needed.
 

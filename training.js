@@ -2,6 +2,25 @@ import { Chess } from '/vendor/chess.js';
 import { pieceSvg, startPracticePosition } from './app.js';
 import { observeGame, flushMemory } from './memory.js';
 
+const guestKey = 'chessai.training.v1';
+let active = mountTraining('');
+
+export function selectTrainingAccount(owner) {
+  if (active.owner === owner) return;
+  active.dispose();
+  active = mountTraining(owner);
+}
+export function trainingPuzzles(owner) {
+  if (owner !== active.owner) throw new Error('Training account changed');
+  return active.puzzles();
+}
+export function restorePuzzles(owner, items) {
+  if (owner !== active.owner) throw new Error('Training account changed');
+  active.merge(items);
+}
+
+// Keep DOM handlers, pending imports and both storage backends scoped to one player.
+function mountTraining(owner) {
 const root = document.createElement('section');
 root.className = 'training-room';
 root.id = 'training';
@@ -11,8 +30,9 @@ root.innerHTML = `<div class="training-heading"><div><p class="eyebrow">GAME REV
 <section class="training-panel" id="puzzle-panel"><h3>Your puzzles</h3><p id="puzzle-description">Personal puzzles appear here when a reviewed move gives away at least a pawn of engine evaluation. Find the engine’s stronger move from your original position.</p><div id="puzzle-content" hidden><div class="puzzle-nav"><button id="puzzle-previous" class="icon-button" aria-label="Previous puzzle">‹</button><span id="puzzle-count"></span><button id="puzzle-next" class="icon-button" aria-label="Next puzzle">›</button></div><div class="puzzle-board-wrap"><div id="puzzle-board" class="puzzle-board" role="group" aria-label="Personal puzzle board"></div></div><p id="puzzle-feedback" class="training-message" aria-live="polite"></p><div class="training-actions"><button id="puzzle-reset" class="button secondary">Try again</button><button id="puzzle-hint" class="button secondary">Show starting piece</button><button id="puzzle-answer" class="button secondary">Reveal move</button></div><div id="puzzle-evidence" class="training-evidence" hidden></div><div class="training-actions"><button id="run-it-back" class="button primary">Run it back →</button></div><p class="training-note">Run it back replaces your current saved game with this position. Play it out against the engine at your current difficulty.</p></div></section>
 <section class="training-panel"><h3>Practice opponent</h3><p>Practice from the positions you actually reached. Your reviewed games provide the evidence, and your mistakes become material for your next session.</p><div class="scout-stat"><span>Opponent today</span><strong>Custom engine · estimated level</strong></div><div class="scout-stat"><span>Personal training today</span><strong>Imported games, puzzles & rematches</strong></div><div class="scout-stat"><span>Personal calibration</span><strong>Based on completed game results</strong></div><div class="scout-stat"><span>Past-self practice</span><strong>Replay saved opponent settings</strong></div><p class="training-note">Open Opponent to configure your practice partner. Move-quality calibration adjusts the level. Observed move frequencies and habits influence the custom opponent. Previous settings replay is not a faithful imitation of your past play.</p></section></div>`;
 document.querySelector('footer').before(root);
-const $ = (id) => document.getElementById(id);
-const KEY = 'chessai.training.v1';
+const $ = id => root.querySelector('#' + id);
+const KEY = owner ? guestKey + '.' + owner : guestKey;
+const libraryKey = owner ? 'account:' + owner : 'current';
 let games = [];
 let reports = [];
 let puzzles = [];
@@ -59,7 +79,7 @@ async function storeLibrary(version) {
     if (version !== persistenceVersion) return;
     await new Promise((resolve,reject) => {
       const tx = db.transaction('library','readwrite');
-      tx.objectStore('library').put({games,importState},'current');
+      tx.objectStore('library').put({games,importState},libraryKey);
       tx.oncomplete = resolve;
       tx.onerror = () => reject(tx.error);
       tx.onabort = () => reject(tx.error);
@@ -253,7 +273,7 @@ $('analyze-game').addEventListener('click', async () => {
     reports.push(report);
     const newPuzzles = found.filter(item => !puzzles.some(old => old.fen === item.fen && old.best === item.best));
     puzzles.push(...newPuzzles);
-    for (const detail of newPuzzles) window.dispatchEvent(new CustomEvent('puzzle-changed', { detail }));
+    for (const puzzle of newPuzzles) notifyPuzzle(puzzle);
     if (newPuzzles.length) puzzleIndex = puzzles.length-newPuzzles.length;
     persist(); showReport();
     message(`Review complete: ${candidates.length} moves compared. ${newPuzzles.length} new personal puzzle${newPuzzles.length === 1 ? '' : 's'} saved.${!found.length ? ' No clear practice moments found above the 1.0-pawn threshold.' : ' Your next practice positions are ready below.'}`);
@@ -317,10 +337,13 @@ function evidence() {
   $('puzzle-evidence').hidden=false;
   $('puzzle-evidence').textContent=`From ${puzzle.label}, move ${puzzle.fen.split(' ')[5]}: you played ${puzzle.played}. The engine suggested ${puzzle.bestSan}. ${puzzle.mate != null || puzzle.afterMate != null ? "The engine found a change in a forced-mate evaluation." : `The evaluation difference was about ${(puzzle.loss/100).toFixed(1)} pawns.`} Suggested continuation: ${continuation(puzzle)} (depth ${puzzle.depth || '?'}). This is a short-search estimate, not proof that only one move is good.`;
 }
+function notifyPuzzle(puzzle) {
+  if (owner && root.isConnected) window.dispatchEvent(new CustomEvent('puzzle-changed', { detail: { owner, puzzle } }));
+}
 function solve(from,to,promotion) {
   const puzzle=puzzles[puzzleIndex];
   puzzle.attempts = (puzzle.attempts || 0) + 1;
-  Promise.resolve().then(() => window.dispatchEvent(new CustomEvent('puzzle-changed', { detail: puzzle })));
+  Promise.resolve().then(() => notifyPuzzle(puzzle));
   if(from+to+(promotion||'')!==puzzle.best) {
     persist();
     selected=null;
@@ -390,7 +413,7 @@ void (async () => {
     const db = await database();
     const saved = await new Promise((resolve,reject) => {
       const tx=db.transaction('library','readonly');
-      const request=tx.objectStore('library').get('current');
+      const request=tx.objectStore('library').get(libraryKey);
       request.onsuccess=()=>resolve(request.result);
       request.onerror=()=>reject(request.error);
     });
@@ -407,12 +430,27 @@ void (async () => {
 historyBusy(false);
 updateImportProgress();
 
-window.addEventListener('restore-puzzles', ({ detail }) => {
-  for (const item of detail) {
-    const match = puzzles.find(p => p.fen === item.fen && p.best === item.best);
-    if (!match) puzzles.push(item);
-    else if (item.attempts > match.attempts) Object.assign(match, item);
+return {
+  owner,
+  puzzles: () => puzzles.slice(),
+  dispose() {
+    analysisGeneration++;
+    analysisController?.abort();
+    historyController?.abort();
+    archiveDatabase?.then(db => db.close()).catch(() => {});
+    root.remove();
+  },
+  merge(items) {
+    for (const item of items) {
+      const match = puzzles.find(p => p.fen === item.fen && p.best === item.best);
+      if (!match) puzzles.push(item);
+      else {
+        match.attempts = Math.max(match.attempts || 0, item.attempts || 0);
+        match.solvedCount = Math.max(match.solvedCount || 0, item.solvedCount || 0);
+      }
+    }
+    persist();
+    showReport();
   }
-  persist();
-  showReport();
-});
+};
+}

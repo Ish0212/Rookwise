@@ -141,6 +141,22 @@ func TestMultiplayer(t *testing.T) {
 		call(name, "POST", "/api/matchmaking", "", nil)
 		call(name, "POST", "/api/matchmaking", "", nil)
 	}
+	var profile struct{ QueueRemaining int64 }
+	call("alice", "GET", "/api/users/me", "", &profile)
+	if profile.QueueRemaining <= 0 {
+		t.Fatal("cannot restore queue after reload")
+	}
+	call("alice", "POST", "/api/auth/logout", "", nil)
+	must(t, a.sweep(ctx))
+	if count, err := a.col("games").CountDocuments(ctx, M{}); err != nil || count != 0 {
+		t.Fatalf("logged-out player was matched: %d %v", count, err)
+	}
+	call("alice", "POST", "/api/auth/login", `{"username":"alice","password":"test-12345"}`, nil)
+	call("alice", "GET", "/api/users/me", "", &profile)
+	if profile.QueueRemaining != 0 {
+		t.Fatal("ticket survived logout")
+	}
+	call("alice", "POST", "/api/matchmaking", "", nil)
 	call("alice", "DELETE", "/api/matchmaking", "", nil)
 	must(t, a.sweep(ctx))
 	call("alice", "POST", "/api/matchmaking", "", nil)
@@ -174,8 +190,19 @@ func TestMultiplayer(t *testing.T) {
 	if a.act(ctx, black, op) == nil {
 		t.Fatal("out of turn")
 	}
+	// Black offers a draw while White's move against revision zero is in flight.
+	must(t, a.act(ctx, black, Action{ID: g.ID, Type: "draw"}))
 	must(t, w.WriteJSON(op))
 	g = receive(b)
+	if g.Ply == 0 {
+		g = receive(b)
+	}
+	if g.Offer != "" || g.Revision != 2 || g.PositionRevision != 2 {
+		t.Fatal("offer was not cleared by move", g)
+	}
+	if a.act(ctx, black, Action{ID: g.ID, Type: "move", Move: "e7e5", Revision: 1}) == nil {
+		t.Fatal("accepted a move against an older position")
+	}
 	if g.Ply != 1 || g.Moves[0] != "e4" {
 		t.Fatal("move")
 	}
@@ -187,7 +214,7 @@ func TestMultiplayer(t *testing.T) {
 	if receive(w).Ply != 1 {
 		t.Fatal("reconnect")
 	}
-	op = Action{ID: g.ID, Type: "resign", Revision: 1}
+	op = Action{ID: g.ID, Type: "resign", Revision: g.Revision}
 	must(t, b.WriteJSON(op))
 	if receive(w).Result != "1-0" {
 		t.Fatal("resign")
@@ -211,11 +238,30 @@ func TestMultiplayer(t *testing.T) {
 	if len(puzzles) != 0 {
 		t.Fatal("private puzzles")
 	}
+	for _, counts := range [][2]int{{5, 4}, {1, 1}, {6, 2}} {
+		call(white, "POST", "/api/puzzles", fmt.Sprintf(`{"fen":"%s","best":"e2e4","attempts":%d,"solvedCount":%d}`, initial, counts[0], counts[1]), nil)
+	}
+	var saved []struct {
+		Data struct{ Attempts, SolvedCount int }
+	}
+	call(white, "GET", "/api/puzzles", "", &saved)
+	if len(saved) != 1 || saved[0].Data.Attempts != 6 || saved[0].Data.SolvedCount != 4 {
+		t.Fatal("puzzle counters regressed", saved)
+	}
+	req, err := http.NewRequest("POST", s.URL+"/api/puzzles", strings.NewReader("{}"))
+	must(t, err)
+	req.Header.Set("X-Rookwise-User", white)
+	resp, err := players[black].Do(req)
+	must(t, err)
+	resp.Body.Close()
+	if resp.StatusCode != 409 {
+		t.Fatal("wrong account write allowed", resp.StatusCode)
+	}
 	call(white, "POST", "/api/games", `{"pgn":"1. e4 *","result":"*"}`, nil)
 
 	for _, reason := range []string{"agreement", "timeout"} {
 		for _, name := range g.Players {
-			must(t, a.queue(ctx, name, true))
+			call(name, "POST", "/api/matchmaking", "", nil)
 		}
 		must(t, a.sweep(ctx))
 		var next Game

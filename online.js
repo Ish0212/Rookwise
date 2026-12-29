@@ -1,5 +1,6 @@
 import { Chess } from '/vendor/chess.js';
 import { pieceSvg } from './app.js';
+import { selectTrainingAccount, trainingPuzzles, restorePuzzles } from './training.js';
 
 const $ = id => document.getElementById(id);
 const dialog = $('online');
@@ -10,7 +11,7 @@ const notice = text => { $('online-status').textContent = text; };
 const connected = () => socket?.readyState === WebSocket.OPEN;
 async function api(path, method = 'GET', body) {
   const response = await fetch('/api/' + path, {
-    method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+    method, headers: { 'Content-Type': 'application/json', ...(user ? {'X-Rookwise-User': user.Name} : {}) }, body: JSON.stringify(body)
   });
   const data = await response.json();
   if (!response.ok) throw Object.assign(new Error(data.error || 'Request failed'), {status: response.status});
@@ -24,12 +25,14 @@ function action(id, fn) {
   };
 }
 function account() {
+  selectTrainingAccount(user?.Name || '');
+  if (user && !user.Active && 'QueueRemaining' in user) queueState(user.QueueRemaining > 0, user.QueueRemaining);
   $('online-login').hidden = !!user;
   $('online-account').hidden = !user;
   $('online-name').textContent = user ? user.Name + ' · ' + user.Rating + ' Elo' : '';
   if (!user) $('live').hidden = true;
 }
-function queueState(value) {
+function queueState(value, remaining = 120000) {
   queued = value;
   clearTimeout(queueTimer);
   $('queue').textContent = queued ? 'Cancel search' : 'Find rated game';
@@ -37,7 +40,7 @@ function queueState(value) {
   if (queued) queueTimer = setTimeout(() => {
     queueState(false);
     notice('Search expired. Join again to keep looking.');
-  }, 120000);
+  }, remaining);
 }
 function connect() {
   if (!user || socket?.readyState <= 1) return;
@@ -59,6 +62,7 @@ function connect() {
         connect();
       } catch (error) {
         if (socket !== ws) return;
+        if (error.status === 409) { location.reload(); return; }
         if (error.status === 401) {
           socket = game = user = null;
           queueState(false);
@@ -76,10 +80,11 @@ function connect() {
     const data = JSON.parse(event.data);
     if (data.error) notice(data.error);
     if (!data.game) return;
+    const samePosition = game?.ID === data.game.ID && game.Ply === data.game.Ply && !data.game.Result;
     game = data.game;
     skew = data.now - Date.now();
     position = new Chess(game.FEN);
-    selected = promotion = null;
+    if (!samePosition) selected = promotion = null;
     pending = false;
     if (!game.Result) {
       queueState(false);
@@ -177,7 +182,6 @@ $('online-login').onsubmit = async event => {
   } catch (error) { notice(error.message); }
 };
 action('logout', async () => {
-  if (queued) await api('matchmaking', 'DELETE');
   await api('auth/logout', 'POST');
   user = game = null;
   socket?.close(); socket = null;
@@ -228,11 +232,11 @@ window.addEventListener('practice-finished', e => {
   if (user) saveGame(e.detail).catch(() => notice('Practice game saved only on this device.'));
 });
 window.addEventListener('puzzle-changed', e => {
-  if (user) savePuzzle(e.detail).catch(() => notice('Puzzle saved only on this device.'));
+  if (user && user.Name === e.detail.owner) savePuzzle(e.detail.puzzle).catch(() => notice('Puzzle saved only on this device.'));
 });
 action('sync-local', async () => {
   const saved = JSON.parse(localStorage.getItem('chessai.session.v1') || 'null');
-  const training = JSON.parse(localStorage.getItem('chessai.training.v1') || '{}');
+  const owner = user.Name;
   if (saved?.pgn) {
     const local = new Chess();
     local.loadPgn(saved.pgn);
@@ -240,12 +244,30 @@ action('sync-local', async () => {
     const Result = saved.resigned || local.isCheckmate() ? (loser === 'w' ? '0-1' : '1-0') : local.isDraw() ? '1/2-1/2' : '*';
     await saveGame({ PGN: saved.pgn, Result });
   }
-  const remote = (await api('puzzles')).map(row => row.data);
-  for (const p of training.puzzles || []) {
-    const match = remote.find(q => q.fen === p.fen && q.best === p.best);
-    if (!match || p.attempts > match.attempts) await savePuzzle(p);
-  }
-  window.dispatchEvent(new CustomEvent('restore-puzzles', { detail: remote }));
-  notice('Current practice game and puzzles synced. Imported libraries stay on this device.');
+  await syncPuzzles(owner, []);
+  notice('Current practice game and account puzzles synced.');
 });
+action('import-guest', async () => {
+  const owner = user.Name;
+  const guest = JSON.parse(localStorage.getItem('chessai.training.v1') || '{}');
+  if (!guest.puzzles?.length) return notice('No guest puzzles saved on this device.');
+  if (!confirm('Copy ' + guest.puzzles.length + ' guest puzzles on this device to ' + owner + '?')) return;
+  await syncPuzzles(owner, guest.puzzles);
+  notice('Guest puzzles copied to ' + owner + '.');
+});
+async function syncPuzzles(owner, guest) {
+  const check = () => {
+    if (user?.Name !== owner) throw new Error('Account changed during sync');
+  };
+  check();
+  const remote = (await api('puzzles')).map(row => row.data);
+  check();
+  restorePuzzles(owner, [...remote, ...guest]);
+  for (const p of trainingPuzzles(owner)) {
+    check();
+    const match = remote.find(q => q.fen === p.fen && q.best === p.best);
+    if (!match || p.attempts > match.attempts || p.solvedCount > match.solvedCount) await savePuzzle(p);
+  }
+  check();
+}
 api('users/me').then(profile => { user = profile; account(); connect(); }).catch(() => {});

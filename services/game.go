@@ -38,7 +38,7 @@ type Game struct {
 	Players                               []string
 	Ratings                               []int
 	Clock                                 []int64
-	Turn, Revision, Ply                   int
+	Turn, Revision, PositionRevision, Ply int
 	Since, Deadline                       int64
 	FEN, Result, Reason, Offer, Mode, PGN string
 	Keys                                  []string `json:"-"`
@@ -79,13 +79,21 @@ func (a *app) indexes(ctx context.Context) error {
 	}
 	return nil
 }
-func (a *app) queue(ctx context.Context, name string, join bool) error {
+func (a *app) queue(ctx context.Context, name string, join bool, sessionID string) error {
 	return a.tx(ctx, func(c mongo.SessionContext) error {
 		if !join {
 			_, e := a.col("matchmaking").DeleteOne(c, M{"_id": name})
 			return e
 		}
 		var u User
+		// Serialize concurrent logout with a join authenticated before the logout.
+		res, err := a.col("sessions").UpdateOne(c, M{"_id": sessionID, "name": name, "expires": M{"$gt": time.Now()}}, M{"$inc": M{"queueversion": 1}})
+		if err != nil {
+			return err
+		}
+		if res.MatchedCount != 1 {
+			return mongo.ErrNoDocuments
+		}
 		// Writing the user serializes joins with claims by another matcher.
 		e := a.col("users").FindOneAndUpdate(c, M{"_id": name, "active": ""}, M{"$inc": M{"queueversion": 1}}).Decode(&u)
 		if e != nil {
@@ -199,6 +207,11 @@ func (a *app) act(ctx context.Context, name string, op Action) error {
 	return a.tx(ctx, func(c mongo.SessionContext) error {
 		var g Game
 		filter := M{"_id": op.ID, "revision": op.Revision, "result": "", "mode": "rated"}
+		// Offers advance the event revision, but leave the position unchanged.
+		if op.Type == "move" {
+			filter["revision"] = M{"$gte": op.Revision}
+			filter["$or"] = []M{{"positionrevision": M{"$lte": op.Revision}}, {"revision": op.Revision}}
+		}
 		if name != "" {
 			filter["players"] = name
 		}
@@ -245,6 +258,7 @@ func (a *app) act(ctx context.Context, name string, op Action) error {
 			g.Deadline = g.Since + g.Clock[g.Turn]
 			g.FEN = reply.Fen
 			g.Ply++
+			g.PositionRevision = g.Revision + 1
 			g.Moves = append(g.Moves, reply.San)
 			g.Keys = append(g.Keys, reply.Key)
 			if g.Offer != name {

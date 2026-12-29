@@ -35,6 +35,12 @@ jobs:
       - run: make engine && ./build/chess-cli test full && node benchmarks/differential.cjs
       - run: docker compose up -d --build
       - run: curl --fail --retry 30 --retry-delay 2 --retry-all-errors http://localhost:3001/readyz
+      - name: Run multiplayer regressions with an isolated replica set
+        run: |
+          docker compose cp mongo:/usr/bin/mongod ./build/mongod
+          export MONGOD="$PWD/build/mongod" CHESS_CLI="$PWD/build/chess-cli"
+          cd services
+          go test -race -count=1 -run '^TestMultiplayer$' .
       - run: node benchmarks/matches.cjs
       - if: failure()
         run: docker compose logs

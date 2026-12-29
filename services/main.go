@@ -66,7 +66,19 @@ func (a *app) auth(w http.ResponseWriter, r *http.Request) {
 	cookie := &http.Cookie{Name: "rookwise", Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: env("COOKIE_SECURE", "false") == "true", MaxAge: 604800}
 	if r.URL.Path == "/api/auth/logout" {
 		if old, e := r.Cookie("rookwise"); e == nil {
-			if _, e = a.col("sessions").DeleteOne(ctx, M{"_id": hash(old.Value)}); e != nil {
+			e = a.tx(ctx, func(c mongo.SessionContext) error {
+				var session struct{ Name string }
+				err := a.col("sessions").FindOneAndDelete(c, M{"_id": hash(old.Value)}).Decode(&session)
+				if errors.Is(err, mongo.ErrNoDocuments) {
+					return nil
+				}
+				if err != nil {
+					return err
+				}
+				_, err = a.col("matchmaking").DeleteOne(c, M{"_id": session.Name})
+				return err
+			})
+			if e != nil {
 				fail(w, 503, "Logout failed")
 				return
 			}
@@ -151,6 +163,15 @@ func (a *app) move(w http.ResponseWriter, r *http.Request) {
 		reply(w, 200, M{"move": out.Move})
 	}
 }
+func puzzleCount(p map[string]any, key string) (int64, bool) {
+	value, present := p[key]
+	if !present {
+		return 0, true
+	}
+	n, ok := value.(float64)
+	return int64(n), ok && n >= 0 && n <= 9007199254740991 && float64(int64(n)) == n
+}
+
 func (a *app) data(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	name, e := a.session(r)
@@ -158,14 +179,33 @@ func (a *app) data(w http.ResponseWriter, r *http.Request) {
 		fail(w, 401, "Sign in required")
 		return
 	}
+	if expected := r.Header.Get("X-Rookwise-User"); expected != "" && expected != name {
+		fail(w, 409, "Account changed. Reload before syncing.")
+		return
+	}
 	var out any
 	switch r.URL.Path {
 	case "/api/users/me":
 		var u User
 		e = a.col("users").FindOne(ctx, M{"_id": name}).Decode(&u)
-		out = u
+		var ticket Ticket
+		if e == nil {
+			err := a.col("matchmaking").FindOne(ctx, M{"_id": name, "expires": M{"$gt": time.Now()}}).Decode(&ticket)
+			if err != nil && !errors.Is(err, mongo.ErrNoDocuments) {
+				e = err
+			}
+		}
+		var until int64
+		if !ticket.Expires.IsZero() {
+			until = ticket.Expires.UnixMilli()
+		}
+		out = struct {
+			User
+			QueueRemaining int64
+		}{u, max(int64(0), until-time.Now().UnixMilli())}
 	case "/api/matchmaking":
-		e = a.queue(ctx, name, r.Method == "POST")
+		cookie, _ := r.Cookie("rookwise")
+		e = a.queue(ctx, name, r.Method == "POST", hash(cookie.Value))
 		out = M{"queued": r.Method == "POST"}
 	case "/api/puzzles":
 		if r.Method == "POST" {
@@ -187,7 +227,20 @@ func (a *app) data(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			id := hash(name + "|" + fen + "|" + best)
-			_, e = a.col("puzzles").ReplaceOne(ctx, M{"_id": id}, M{"_id": id, "owner": name, "data": p, "updated": time.Now()}, options.Replace().SetUpsert(true))
+			// Browser snapshots may arrive out of order. Merge each cumulative counter atomically.
+			attempts, validAttempts := puzzleCount(p, "attempts")
+			solved, validSolved := puzzleCount(p, "solvedCount")
+			if !validAttempts || !validSolved || solved > attempts {
+				fail(w, 400, "Invalid puzzle progress")
+				return
+			}
+			fields := M{"updated": time.Now(), "owner": name}
+			for _, k := range []string{"fen", "best", "side", "bestSan", "played", "loss", "label", "ply", "mate", "afterMate", "pv", "depth"} {
+				if v, ok := p[k]; ok {
+					fields["data."+k] = v
+				}
+			}
+			_, e = a.col("puzzles").UpdateOne(ctx, M{"_id": id}, M{"$set": fields, "$max": M{"data.attempts": attempts, "data.solvedCount": solved}}, options.Update().SetUpsert(true))
 			out = M{"ok": true}
 		} else {
 			var cur *mongo.Cursor
