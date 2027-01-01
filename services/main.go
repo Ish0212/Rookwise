@@ -337,6 +337,7 @@ func (a *app) routes() http.Handler {
 	for _, p := range []string{"/{$}", "/index.html", "/styles.css", "/app.js", "/training.js", "/personal.js", "/memory.js", "/pieces.js", "/online.js", "/vendor/chess.js"} {
 		mux.Handle("GET "+p, static)
 	}
+	mux.Handle("GET /sounds/", static)
 	var lock sync.Mutex
 	counts := map[string]int{}
 	reset := time.Now()

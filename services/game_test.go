@@ -23,8 +23,19 @@ import (
 )
 
 func TestRating(t *testing.T) {
-	if delta(1200, 1200, "1-0") != 16 || delta(1200, 1200, "0-1") != -16 || delta(1200, 1200, "1/2-1/2") != 0 {
-		t.Fatal("Elo")
+	if delta(1200, 1200, 0, 1) != 40 || delta(1200, 1200, 0, 0) != -40 || delta(1200, 1200, 0, 0.5) != 0 {
+		t.Fatal("first-game Elo")
+	}
+	if delta(1200, 1200, 1000, 1) != 8 || delta(1200, 1200, 1000, 0) != -8 {
+		t.Fatal("settled Elo")
+	}
+	if delta(1200, 1600, 30, 1) <= delta(1200, 1200, 30, 1) || delta(1200, 1600, 30, 0) <= delta(1200, 1200, 30, 0) {
+		t.Fatal("opponent strength")
+	}
+	for played := 0; played < 60; played++ {
+		if kFactor(played+1) >= kFactor(played) || kFactor(played) < 16 {
+			t.Fatal("step must shrink toward 16")
+		}
 	}
 	now := time.Now()
 	a := Ticket{Name: "a", Rating: 1200, Joined: now}
@@ -224,7 +235,7 @@ func TestMultiplayer(t *testing.T) {
 	}
 	var rankings []M
 	call(white, "GET", "/api/leaderboard", "", &rankings)
-	if len(rankings) != 2 || rankings[0]["rating"] != float64(1216) {
+	if len(rankings) != 2 || rankings[0]["rating"] != float64(1240) || rankings[1]["rating"] != float64(1160) {
 		t.Fatal(rankings)
 	}
 	var detail struct{ Moves []M }

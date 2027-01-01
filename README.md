@@ -12,7 +12,7 @@ docker compose up --build
 
 Open **http://127.0.0.1:3001** once [readiness](http://127.0.0.1:3001/readyz) reports success. First startup builds C++, generates the server stubs, builds Go, and initializes a single-member MongoDB replica set. Only the API port is published. Copy [.env.example](.env.example) to `.env` for overrides. Use `docker compose down` to stop the stack and keep the database volume.
 
-**Try multiplayer** in two separate browser profiles. Open **Play online**, register different usernames and select **Find rated game** on both. Each player gets five minutes without increment. The server keeps time while disconnected. Reload to rejoin. Rated games disallow takebacks. Ratings begin at 1200 with K=32 and are independent of your AI practice level.
+**Try multiplayer** in two separate browser profiles. Open **Play online**, register different usernames and select **Find rated game** on both. Each player gets five minutes without increment. The server keeps time while disconnected. Reload to rejoin. Rated games disallow takebacks. Ratings begin at 1200 and are independent of your practice rating. The Elo step size starts at 80 for a player's first rated game and settles toward 16 as they finish more games, so each player can gain or lose a different amount. The finished game shows your change.
 
 **Practice-only setup** uses Node.js 22+, `npm run setup`, then `npm start`. This runs the original JavaScript opponent and browser storage without Docker or accounts. The existing Render blueprint serves this mode. Stop one mode before starting the other on port 3001.
 
@@ -34,7 +34,8 @@ The Go API serves the existing root-level frontend, validates sessions and handl
 
 - Play either color, choose promotions, review moves, flip the board, take back during a live game, and export PGN.
 - Resign with confirmation. Reload preserves the game and resignation result.
-- Choose a numeric opponent level from **400 to 2200**. It is an estimated practice scale, not measured Elo.
+- Choose a numeric opponent level from **400 to 2200**. Your own practice rating is a separate number that changes after each game.
+- Original walnut-board sounds for moves, captures, checks, castling, promotion, checkmate and game start and end, with a toggle that is remembered on the device.
 - Play, Train and Opponent are separate screens. Navigating preserves the current game.
 - New games and position rematches replace the saved game.
 
@@ -46,13 +47,16 @@ Balanced, Attacking and Careful are explicit preferences. Local memory learns po
 
 This is an inspectable learning mechanism, **not a pretrained human-move model**. It does not establish human-like cognition, general improvement or faithful historical style imitation. Those require training data and evaluation beyond this prototype.
 
-### Performance-led level
+### Your practice rating
 
-After a completed standard game, including resignation, Rookwise samples up to 12 of your moves across the game. Local Stockfish analysis compares before/after positions.
+Your rating is separate from the opponent level you choose. After a completed standard game, including resignation, Rookwise samples up to 12 of your moves across the game and local Stockfish analysis compares before/after positions. The rating then changes in two parts, both scaled by a step size K:
 
-A median and capped mean keep one blunder from dominating. Move quality leads the adjustment; the result has a smaller influence. A well-played loss can raise the level, while a poorly played win can lower it. Small samples reduce the adjustment. Fewer than three analyzed moves cannot raise it. Games under eight plies and position rematches do not count.
+- **Result:** K × (score − expected score against the opponent level). Beating a stronger opponent gains more; losing to one costs less.
+- **Move quality:** the sampled moves are mapped to the level they resembled, and that level is compared with your own rating. For a player rated about 1500, playing like 800 costs far more than playing like 1400. A median and capped mean keep one blunder from dominating, and small samples shrink this part. With fewer than three analyzed moves only the result counts.
 
-Opponent shows the signed change and explanation. Changes are bounded to 90 points per game. This is a heuristic, not calibrated performance Elo. Saved snapshots replay earlier settings, not your historical move choices.
+K is 80 for your first rated game, about 34 by game ten and about 19 by game 25, settling toward 16. Early games therefore move the rating quickly and later games move it less. Games under eight plies, position rematches and games against saved past settings are not rated.
+
+The play screen shows the exact gain or loss and the new rating when a game ends, with a breakdown; Opponent shows the same. Optionally the opponent level moves by the same amount as your rating. The move-quality scale is a heuristic that has not been fitted against rated populations, so this is a practice rating, not an official one. Saved snapshots replay earlier settings, not your historical move choices.
 
 ## Import and train
 

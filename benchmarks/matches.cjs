@@ -49,7 +49,9 @@ async function join() {
   assert.equal(data.moves.length,4);
   assert.equal(data.moves[3].san,'Qh4#');
   const me = (await api('users/me',cookie)).data;
-  assert.equal(me.Rating,game.Players[0]===username ? 1184 : 1216);
+  // Equal first-game ratings and K=80 give each player a 40-point change.
+  assert.equal(me.Played,1);
+  assert.equal(me.Rating,game.Players[0]===username ? 1160 : 1240);
 }
 (async () => {
   const fen = new Chess().fen();

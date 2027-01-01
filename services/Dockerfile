@@ -12,4 +12,5 @@ FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /rookwise /rookwise
 COPY --from=assets /app/node_modules/chess.js/dist/esm/chess.js /public/vendor/chess.js
 COPY app.js online.js personal.js training.js memory.js pieces.js index.html styles.css /public/
+COPY sounds/ /public/sounds/
 ENTRYPOINT ["/rookwise"]

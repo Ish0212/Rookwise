@@ -26,6 +26,8 @@ async function browser(t, saved, extraStorage = {}) {
   window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   window.HTMLDialogElement.prototype.close = function () { this.open = false; };
   window.HTMLElement.prototype.scrollIntoView = function () {};
+  const sounds = [];
+  window.HTMLMediaElement.prototype.play = function () { sounds.push(new URL(this.src).pathname); return Promise.resolve(); };
   const downloads = [];
   window.URL.createObjectURL = blob => { downloads.push({ blob }); return 'blob:test'; };
   window.URL.revokeObjectURL = () => {};
@@ -58,7 +60,7 @@ async function browser(t, saved, extraStorage = {}) {
   await main.evaluate();
   await tick();
   const $ = selector => window.document.querySelector(selector);
-  return { window, requests, downloads, modules, $, async loadOnline() {
+  return { window, requests, downloads, sounds, modules, $, async loadOnline() {
     const mod = getModule(path.join(root, 'online.js'));
     await mod.link(link);
     await mod.evaluate();
@@ -110,7 +112,7 @@ test('a cancelled public import keeps its cursor and can resume', async t => {
   assert.match(app.$('#training-message').textContent, /No finished standard games/);
 });
 
-test('postgame analysis raises the practice estimate for strong moves even after resignation', async t => {
+test('postgame analysis rates a resignation, shows the exact change, and keeps it after a reload', async t => {
   const app = await browser(t, session(['e4','e5','Nf3','Nc6','Bc4','Bc5','d3','d6']));
   app.click('#resign'); app.click('#confirm-resign');
   for(let i=0;i<8;i++) {
@@ -119,10 +121,77 @@ test('postgame analysis raises the practice estimate for strong moves even after
     await tick();
   }
   const profile = JSON.parse(app.window.localStorage.getItem('chessai.partner.v1'));
-  assert.ok(profile.rating > 800);
+  const delta = profile.results[0].delta;
+  assert.ok(delta < 0 && delta > -40, String(delta));
+  assert.equal(profile.elo, 800 + delta);
   assert.equal(profile.results[0].score, 0);
-  assert.match(app.$('#performance-status').textContent, /Performance updated/);
+  assert.match(app.$('#performance-status').textContent, /Rating updated/);
+  assert.equal(app.$('#rating-change').hidden, false);
+  assert.equal(app.$('#rating-change').textContent, `−${-delta} rating · now ${800 + delta}`);
+  assert.equal(app.$('#rating-change').dataset.direction, 'loss');
+  assert.match(app.$('#rating-detail').textContent, /Loss against a 800 opponent: −40/);
+  assert.equal(app.$('#session-rating').textContent, `${800 + delta} · provisional`);
   assert.equal(app.requests.filter(request=>request.url==='/api/move').length, 0);
+  assert.deepEqual(app.sounds, ['/sounds/GameEnd.wav']);
+  const reloaded = await browser(t, app.saved(), { 'chessai.partner.v1': app.window.localStorage.getItem('chessai.partner.v1') });
+  assert.equal(reloaded.requests.length, 0);
+  assert.equal(reloaded.$('#rating-change').textContent, `−${-delta} rating · now ${800 + delta}`);
+  assert.equal(JSON.parse(reloaded.window.localStorage.getItem('chessai.partner.v1')).played, 1);
+});
+
+test('each kind of move plays its own sound, and the sound choice is remembered', async t => {
+  const app = await browser(t, session(['e4','d5']));
+  assert.equal(app.$('#sound').getAttribute('aria-pressed'), 'true');
+  const reply = async move => { app.requests.at(-1).respond({ move }); await tick(); await tick(); };
+  play(app, 'e4', 'd5'); await reply('d8d5');
+  play(app, 'g1', 'f3'); await reply('d5e5');
+  play(app, 'f1', 'e2'); await reply('e5e6');
+  play(app, 'e1', 'g1');
+  assert.deepEqual(app.sounds.map(file => file.slice(8, -4)), ['Capture', 'Capture', 'Move', 'Check', 'Move', 'Move', 'Castling']);
+  app.click('#sound');
+  assert.equal(app.$('#sound').getAttribute('aria-pressed'), 'false');
+  assert.equal(app.window.localStorage.getItem('chessai.sound.v1'), 'off');
+  await reply('e6e2');
+  assert.equal(app.sounds.length, 7);
+  const muted = await browser(t, session(['e4','e5']), { 'chessai.sound.v1': 'off' });
+  assert.equal(muted.$('#sound').getAttribute('aria-pressed'), 'false');
+  play(muted, 'g1', 'f3');
+  assert.equal(muted.sounds.length, 0);
+});
+
+test('promotion, checkmate, a drawn ending and a new game each have a sound', async t => {
+  const promote = await browser(t, session([], { fen: '8/P6k/8/8/8/8/8/K7 w - - 0 1' }));
+  play(promote, 'a7', 'a8'); promote.click('[data-promotion="q"]');
+  assert.deepEqual(promote.sounds, ['/sounds/Promotion.wav']);
+  const mate = await browser(t, session(['f3','e5','g4']));
+  mate.requests.at(-1).respond({ move: 'd8h4' });
+  await tick(); await tick();
+  assert.deepEqual(mate.sounds, ['/sounds/Checkmate.wav']);
+  const stalemate = await browser(t, session([], { fen: '7k/5Q2/8/8/8/8/8/K7 w - - 0 1' }));
+  play(stalemate, 'f7', 'g6');
+  assert.deepEqual(stalemate.sounds, ['/sounds/GameEnd.wav']);
+  stalemate.click('#new-game');
+  stalemate.$('#setup-form').dispatchEvent(new stalemate.window.Event('submit', { cancelable: true }));
+  assert.equal(stalemate.sounds.at(-1), '/sounds/GameStart.wav');
+});
+
+test('a game is rated against the level it was played at even if a new game starts during analysis', async t => {
+  const app = await browser(t, session(['e4','e5','Nf3','Nc6','Bc4','Bc5','d3','d6']));
+  app.click('#resign'); app.click('#confirm-resign');
+  app.click('#new-game');
+  app.$('[name="rating"]').value = '1500';
+  app.$('#setup-form').dispatchEvent(new app.window.Event('submit', { cancelable: true }));
+  const analysis = app.requests.filter(request => request.url === '/api/analyze');
+  for (let i = 0; i < 8; i++) {
+    app.requests.filter(request => request.url === '/api/analyze')[i].respond({cp:i%2 ? 20 : 30,mate:null});
+    await tick();
+  }
+  assert.ok(analysis.length >= 1);
+  const profile = JSON.parse(app.window.localStorage.getItem('chessai.partner.v1'));
+  assert.equal(profile.results[0].rating, 800);
+  assert.equal(profile.rating, 1500);
+  assert.ok(profile.elo < 800);
+  assert.equal(app.$('#rating-change').hidden, true);
 });
 
 test('legal selection, illegal moves, engine reply, replay, and takeback work together', async t => {
@@ -399,9 +468,13 @@ test('online reconnect renders server state and submits moves without replacing 
   assert.deepEqual(sent,{Type:'move',Move:'e2e4',ID:'test',Revision:1});
   assert.deepEqual(app.saved(),before);
   assert.equal(app.$('#live-actions').hidden,false);
-  await socket.onmessage({data:JSON.stringify({game:{...game,Result:'1-0',Reason:'resignation'},now:Date.now()})});
+  await socket.onmessage({data:JSON.stringify({game:{...game,Ply:1,Moves:['e4'],Turn:1},now:Date.now()})});
+  await socket.onmessage({data:JSON.stringify({game:{...game,Ply:2,Moves:['e4','Qxd4+'],Turn:0},now:Date.now()})});
+  assert.deepEqual(app.sounds,['/sounds/GameStart.wav','/sounds/Move.wav','/sounds/Check.wav']);
+  await socket.onmessage({data:JSON.stringify({game:{...game,Ply:2,Result:'1-0',Reason:'resignation',Deltas:[40,-40]},now:Date.now()})});
+  assert.deepEqual(app.sounds.slice(3),['/sounds/GameEnd.wav']);
   assert.equal(app.$('#live-actions').hidden,true);
-  assert.match(app.$('#live-turn').textContent,/resignation/);
+  assert.equal(app.$('#live-turn').textContent,'1-0 · resignation · +40 rating');
 });
 
 test('reload restores queue and logout isolates puzzles across guest and signed-in profiles', async t => {

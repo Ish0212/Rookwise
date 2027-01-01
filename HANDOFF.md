@@ -7,7 +7,7 @@ The original app has been replaced. The public repository is https://github.com/
 - Neutral charcoal/blue practical chess UI with tan board, licensed Chessnut pieces, separate Play/Train/Opponent views.
 - Custom worker-thread engine for gameplay. Stockfish is only an analysis teacher.
 - Local observed-position move frequencies and capture/check/queen tendencies influence plausible candidate sampling.
-- Numeric practice estimate400..2200 driven primarily by sampled move quality. Good losses can raise it. Not calibrated Elo.
+- Player practice rating400..2200, separate from the opponent level. Change = K x (score - expected vs opponent level) + K x confidence x move-quality term vs own rating. K decays80 -> 16 with rated games. Play screen shows the signed change. Online Elo uses the same per-player K.
 - Resignation, reload persistence, promotion, replay, PGN export, stale-reply protection.
 - Public history10/100/1000/5000 with date filters, batching, stop/resume, compact IndexedDB archive and20game fallback. Fixed original missing import button handler.
 - Personal puzzles/source evidence/rematches, performance reasons, earlier-settings replay.
