@@ -74,6 +74,9 @@ function createApp({ engine = new CustomEngine(), analyzer = engine.analyze ? en
   for (const asset of ['app.js', 'styles.css', 'training.js', 'personal.js', 'pieces.js', 'memory.js']) {
     app.get('/' + asset, (req, res) => res.sendFile(path.join(root, asset)));
   }
+  for (const clip of ['Move', 'Capture', 'Check', 'Checkmate', 'Castling', 'Promotion', 'GameStart', 'GameEnd']) {
+    app.get(`/sounds/${clip}.wav`, (req, res) => res.sendFile(path.join(root, 'sounds', `${clip}.wav`)));
+  }
   app.get('/vendor/chess.js', (req, res) => res.sendFile(path.join(__dirname, 'node_modules/chess.js/dist/esm/chess.js')));
   app.use('/api', (req, res) => res.status(404).json({ error: 'API endpoint not found' }));
   app.use((req, res) => res.status(404).type('text').send('Not found'));

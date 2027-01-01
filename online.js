@@ -1,5 +1,5 @@
 import { Chess } from '/vendor/chess.js';
-import { pieceSvg } from './app.js';
+import { pieceSvg, sound } from './app.js';
 import { selectTrainingAccount, trainingPuzzles, restorePuzzles } from './training.js';
 
 const $ = id => document.getElementById(id);
@@ -81,7 +81,16 @@ function connect() {
     if (data.error) notice(data.error);
     if (!data.game) return;
     const samePosition = game?.ID === data.game.ID && game.Ply === data.game.Ply && !data.game.Result;
+    const previous = game?.ID === data.game.ID ? game : null;
     game = data.game;
+    // Only events seen live make a sound; rejoining a game in progress stays silent.
+    if (!previous && !game.Result && !game.Ply) sound('GameStart');
+    else if (previous && !previous.Result) {
+      const san = game.Ply > (previous.Ply || 0) ? game.Moves?.at(-1) || '' : null;
+      if (san?.endsWith('#')) sound('Checkmate');
+      else if (game.Result) sound('GameEnd');
+      else if (san !== null) sound(san.endsWith('+') ? 'Check' : san.includes('=') ? 'Promotion' : san.startsWith('O-O') ? 'Castling' : san.includes('x') ? 'Capture' : 'Move');
+    }
     skew = data.now - Date.now();
     position = new Chess(game.FEN);
     if (!samePosition) selected = promotion = null;
@@ -134,7 +143,9 @@ function draw() {
   $('live-promotion').hidden = !promotion;
   $('offer').textContent = !game.Offer ? 'Offer draw' : game.Offer === user.Name ? 'Draw offered' : 'Accept draw';
   $('offer').disabled = game.Offer === user.Name;
-  $('live-turn').textContent = game.Result ? game.Result + ' · ' + game.Reason :
+  const change = game.Deltas?.[game.Players.indexOf(user.Name)];
+  const rated = Number.isFinite(change) ? ' · ' + (change > 0 ? '+' : change < 0 ? '−' : '±') + Math.abs(change) + ' rating' : '';
+  $('live-turn').textContent = game.Result ? game.Result + ' · ' + game.Reason + rated :
     game.Players[game.Turn] === user.Name ? 'Your move' : 'Waiting for opponent';
   $('live-moves').textContent = (game.Moves || []).map((m, i) => (i % 2 ? '' : (i / 2 + 1) + '. ') + m).join(' ');
   const board = $('live-board');

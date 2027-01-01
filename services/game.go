@@ -37,6 +37,7 @@ type Game struct {
 	ID                                    string `bson:"_id"`
 	Players                               []string
 	Ratings                               []int
+	Deltas                                []int
 	Clock                                 []int64
 	Turn, Revision, PositionRevision, Ply int
 	Since, Deadline                       int64
@@ -176,19 +177,33 @@ func (a *app) sweep(ctx context.Context) error {
 	}
 	return nil
 }
-func delta(white, black int, result string) int {
-	score := map[string]float64{"1-0": 1, "0-1": 0, "1/2-1/2": 0.5}[result]
-	return int(math.Round(32 * (score - 1/(1+math.Pow(10, float64(black-white)/400)))))
+// kFactor is the Elo step size. A player's first rated games move the rating
+// quickly (80 for the first); it settles toward 16 as games accumulate.
+func kFactor(played int) float64 { return 16 + 64*math.Exp(-float64(max(played, 0))/8) }
+
+// delta is the change for a player rated own with played finished games who
+// scored score (1, 0.5 or 0) against a player rated other.
+func delta(own, other, played int, score float64) int {
+	return int(math.Round(kFactor(played) * (score - 1/(1+math.Pow(10, float64(other-own)/400)))))
 }
-func (a *app) finish(c mongo.SessionContext, g Game) error {
-	change := delta(g.Ratings[0], g.Ratings[1], g.Result)
+func (a *app) finish(c mongo.SessionContext, g *Game) error {
+	white := map[string]float64{"1-0": 1, "0-1": 0, "1/2-1/2": 0.5}[g.Result]
+	g.Deltas = []int{0, 0}
 	for i, name := range g.Players {
-		win := 0
-		if g.Result == []string{"1-0", "0-1"}[i] {
+		score, win := white, 0
+		if i == 1 {
+			score = 1 - white
+		}
+		if score == 1 {
 			win = 1
 		}
+		// Each player's step depends on how many rated games they have finished.
 		var u User
-		e := a.col("users").FindOneAndUpdate(c, M{"_id": name, "active": g.ID}, M{"$set": M{"active": ""}, "$inc": M{"rating": change, "played": 1, "wins": win}}, options.FindOneAndUpdate().SetReturnDocument(options.After)).Decode(&u)
+		if e := a.col("users").FindOne(c, M{"_id": name, "active": g.ID}).Decode(&u); e != nil {
+			return e
+		}
+		g.Deltas[i] = delta(g.Ratings[i], g.Ratings[1-i], u.Played, score)
+		e := a.col("users").FindOneAndUpdate(c, M{"_id": name, "active": g.ID}, M{"$set": M{"active": ""}, "$inc": M{"rating": g.Deltas[i], "played": 1, "wins": win}}, options.FindOneAndUpdate().SetReturnDocument(options.After)).Decode(&u)
 		if e != nil {
 			return e
 		}
@@ -196,7 +211,6 @@ func (a *app) finish(c mongo.SessionContext, g Game) error {
 		if e != nil {
 			return e
 		}
-		change = -change
 	}
 	return nil
 }
@@ -292,7 +306,7 @@ func (a *app) act(ctx context.Context, name string, op Action) error {
 			if g.Reason == "resignation" || g.Reason == "agreement" {
 				g.Clock[g.Turn] -= elapsed
 			}
-			if e := a.finish(c, g); e != nil {
+			if e := a.finish(c, &g); e != nil {
 				return e
 			}
 		}

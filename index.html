@@ -3,39 +3,75 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#161512">
+  <meta name="theme-color" content="#2e4239">
   <title>Rookwise — Play and train</title>
+  <script>
+    // Apply the saved theme before first paint. Light (scoresheet) is the default.
+    try { if (/[?&]theme=dark/.test(location.search) || localStorage.getItem('rookwise.theme') === 'dark') document.documentElement.dataset.theme = 'dark'; } catch (e) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..100,400..800&family=Red+Hat+Mono:wght@500;600&display=swap">
   <link rel="stylesheet" href="/styles.css">
   <script type="module" src="/app.js"></script>
 </head>
 <body data-view="play">
-  <header class="site-header"><a class="brand" href="#play" aria-label="Rookwise home"><span class="brand-mark">♞</span>Rook<span class="brand-light">wise</span></a><nav class="header-navigation" aria-label="Main navigation"><a href="#play" data-view-link="play">Play</a><a href="#training" data-view-link="training">Train</a><a href="#personal-partner" data-view-link="partner">Opponent</a></nav><span class="source-link">Local practice</span></header>
+  <header class="site-header">
+    <a class="brand" href="#play" aria-label="Rookwise home">Rook<span class="brand-light">wise</span></a>
+    <nav class="header-navigation" aria-label="Main navigation"><a href="#play" data-view-link="play">Play</a><a href="#training" data-view-link="training">Train</a><a href="#personal-partner" data-view-link="partner">Opponent</a></nav>
+    <button type="button" id="theme-toggle" class="theme-toggle" aria-pressed="false" aria-label="Dark mode" title="Dark mode">
+      <svg class="icon theme-moon" viewBox="0 0 20 20" aria-hidden="true"><path d="M16.5 12.2A7 7 0 0 1 7.8 3.5a7 7 0 1 0 8.7 8.7Z"/></svg>
+      <svg class="icon theme-sun" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3.4"/><path d="M10 2v2.2M10 15.8V18M2 10h2.2M15.8 10H18M4.3 4.3l1.6 1.6M14.1 14.1l1.6 1.6M4.3 15.7l1.6-1.6M14.1 5.9l1.6-1.6"/></svg>
+      <span class="theme-label">Dark</span>
+    </button>
+  </header>
   <main>
     <section id="play" aria-label="Play chess">
-    <div class="page-heading"><h1>Play against the computer</h1><button hidden id="open-online" class="button secondary">Play online</button><button id="new-game" class="button primary">New game</button></div>
+    <h1 class="sr-only">Play against the computer</h1>
     <div class="game-layout">
       <section class="play-area" aria-label="Chess game">
-        <div class="player-strip"><div class="avatar engine-avatar">♞</div><div><h2>Rookwise <span class="tag" id="level-tag">MEDIUM</span></h2><p id="opponent-detail">Your practice partner · Black pieces</p></div><span class="player-indicator" id="engine-indicator">●</span></div>
+        <div class="player-strip"><div><h2>Rookwise opponent <span class="tag">Level <span id="level-tag">800</span></span></h2><p id="opponent-detail">Your practice partner · Black pieces</p></div><span class="player-indicator" id="engine-indicator">Thinking</span></div>
         <div class="board-frame"><div id="board" class="board" role="group" aria-label="Chessboard"></div></div>
-        <div class="player-strip bottom-player"><div class="avatar human-avatar">♙</div><div><h2>You <span class="you-tag">PLAYER</span></h2><p id="player-detail">White pieces · Your perspective</p></div><div class="board-tools"><button id="flip" class="icon-button" title="Flip board" aria-label="Flip board">⇅</button><button id="sound" class="icon-button" title="Sound off" aria-label="Turn sound on" aria-pressed="false">♪</button></div></div>
-        <div class="board-caption"><span><span class="small-dot"></span> Casual · Unlimited time</span><span>Standard chess</span></div>
+        <div class="player-strip bottom-player"><div><h2>You</h2><p id="player-detail">White pieces · Your perspective</p></div><div class="board-tools"><button id="flip" class="icon-button" title="Flip board" aria-label="Flip board"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M6 16V4M6 4 3 7M6 4l3 3M14 4v12M14 16l-3-3M14 16l3-3"/></svg></button><button id="sound" class="icon-button" title="Sound on" aria-label="Turn sound off" aria-pressed="true"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 8v4h3l4 3V5L6 8H3z"/><path class="sound-waves" d="M13 7.5a3.5 3.5 0 0 1 0 5M15 5a7 7 0 0 1 0 10"/><path class="sound-muted" d="M13 8l4 4M17 8l-4 4"/></svg></button></div></div>
+        <div class="table-actions"><button id="new-game" class="button primary">New game</button><button id="takeback" class="button secondary">Take back</button><button id="resign" class="button secondary">Resign</button><button hidden id="open-online" class="button secondary">Play online</button></div>
       </section>
       <aside class="sidebar" aria-label="Game information">
-        <section class="status-card"><div class="card-eyebrow"><span class="small-dot"></span><span id="game-label">GAME IN PROGRESS</span></div><h2 id="status" aria-live="polite">Your move.</h2><p id="status-detail">White to move.</p><div id="error" class="error" role="alert" hidden><span id="error-text"></span><button id="retry" class="button subtle">Try again ↻</button></div><div class="turn-line"><span id="turn-dot" class="turn-dot"></span><span id="turn-label">White to move</span><span id="move-number">Move 1</span></div></section>
-        <section class="moves-card"><div class="card-header"><h2>Move history</h2><button id="export" class="text-button" title="Download game as PGN">Export ↗</button></div><div class="move-head"><span>#</span><span>WHITE</span><span>BLACK</span></div><div id="moves" class="moves" aria-label="Move history"></div><div class="replay"><button id="first" class="icon-button" aria-label="Starting position" title="Starting position">|‹</button><button id="previous" class="icon-button" aria-label="Previous move" title="Previous move">‹</button><span id="replay-label">Live position</span><button id="next" class="icon-button" aria-label="Next move" title="Next move">›</button><button id="last" class="icon-button" aria-label="Live position" title="Live position">›|</button></div><button id="return-live" class="return-live" hidden>Return to live game →</button></section>
-        <section class="settings-card"><div class="card-header"><h2>Your session</h2><span class="session-icon">◷</span></div><div class="session-row"><span>Difficulty</span><strong id="session-level">Medium</strong></div><div class="session-row"><span>Playing as</span><strong id="session-color">White</strong></div><div class="session-row"><span>Game type</span><strong>Casual · No clock</strong></div><button id="takeback" class="button secondary">↶ &nbsp; Take back a move</button><button id="resign" class="button secondary">Resign</button><p id="performance-status" class="training-note" role="status"></p><p class="autosave" id="save-status">Saved automatically on this device</p></section>
-        <div class="quiet-tip" id="how-to"><span>✧</span><p><strong>Board controls</strong> Select a piece to see its legal moves. Click a move in the history to revisit the position.</p></div>
+        <section class="status-card">
+          <h2 id="status" aria-live="polite">Your move.</h2>
+          <p id="status-detail">White to move.</p>
+          <p id="rating-change" class="rating-change" role="status" hidden></p>
+          <p id="rating-detail" class="training-note" hidden></p>
+          <div id="error" class="error" role="alert" hidden><span id="error-text"></span><button id="retry" class="button subtle">Try again</button></div>
+          <div class="turn-line"><span id="turn-dot" class="turn-dot"></span><span id="turn-label">White to move</span><span id="move-number">Move 1</span><span id="game-label">GAME IN PROGRESS</span></div>
+        </section>
+        <section class="settings-card" aria-label="Your session">
+          <div class="session-row"><span>Opponent level</span><strong id="session-level">800</strong></div>
+          <div class="session-row"><span>Your rating</span><strong id="session-rating">800</strong></div>
+          <div class="session-row"><span>Playing as</span><strong id="session-color">White</strong></div>
+          <div class="session-row"><span>Game type</span><strong>Casual · No clock</strong></div>
+        </section>
+        <section class="moves-card">
+          <div class="move-head"><span>No.</span><span>White</span><span>Black</span></div>
+          <div id="moves" class="moves" aria-label="Move history"></div>
+          <button id="return-live" class="return-live" hidden>Return to live game</button>
+          <div class="replay"><button id="first" class="icon-button" aria-label="Starting position" title="Starting position"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 4v12M15 5l-6 5 6 5"/></svg></button><button id="previous" class="icon-button" aria-label="Previous move" title="Previous move"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="m12.5 5-6 5 6 5"/></svg></button><span id="replay-label">Live position</span><button id="next" class="icon-button" aria-label="Next move" title="Next move"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="m7.5 5 6 5-6 5"/></svg></button><button id="last" class="icon-button" aria-label="Live position" title="Live position"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M15 4v12M5 5l6 5-6 5"/></svg></button><button id="export" class="text-button" title="Download game as PGN">Export PGN</button></div>
+        </section>
+        <div class="sheet-foot">
+          <p id="performance-status" class="training-note" role="status"></p>
+          <p class="quiet-tip" id="how-to">Select a piece to see its legal moves. Click a move on the sheet to revisit the position.</p>
+          <p class="autosave" id="save-status">Saved automatically on this device</p>
+        </div>
       </aside>
     </div>
     </section>
     <footer><span>Rookwise · Personal chess training</span><a href="#training">Import your games</a></footer>
   </main>
-  <dialog id="setup-dialog"><form id="setup-form"><div class="dialog-top"><p class="eyebrow">GAME SETTINGS</p><button type="button" id="close-setup" class="icon-button" aria-label="Close">×</button></div><h2>New game</h2><p>Choose your color and difficulty.</p><fieldset><legend>Play as</legend><div class="choice-row"><label class="choice"><input type="radio" name="color" value="w" checked><span>♙<strong>White</strong><small>You move first</small></span></label><label class="choice"><input type="radio" name="color" value="b"><span>♟<strong>Black</strong><small>AI moves first</small></span></label></div></fieldset><fieldset><legend>Opponent level</legend><label for="setup-rating">Estimated practice level</label><input id="setup-rating" name="rating" type="number" min="400" max="2200" step="1" value="800" required><input name="difficulty" type="hidden" value="medium"><p class="field-note">400–2200 practice scale. Adjusted from your move quality; not a certified Elo rating.</p></fieldset><p class="replace-note" id="replace-note">Starting a new game replaces the saved game on this device.</p><button class="button primary start-button" type="submit">Start game <span>→</span></button></form></dialog>
+  <dialog id="setup-dialog"><form id="setup-form"><div class="dialog-top"><h2>New game</h2><button type="button" id="close-setup" class="icon-button" aria-label="Close"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15"/></svg></button></div><p>Choose your color and opponent level.</p><fieldset><legend>Play as</legend><div class="choice-row"><label class="choice"><input type="radio" name="color" value="w" checked><span><i class="swatch swatch-white" aria-hidden="true"></i><strong>White</strong><small>You move first</small></span></label><label class="choice"><input type="radio" name="color" value="b"><span><i class="swatch swatch-black" aria-hidden="true"></i><strong>Black</strong><small>AI moves first</small></span></label></div></fieldset><fieldset><legend>Opponent level</legend><label for="setup-rating" class="sr-only">Opponent level</label><input id="setup-rating" name="rating" type="number" min="400" max="2200" step="1" value="800" required><input name="difficulty" type="hidden" value="medium"><p class="field-note">400–2200. Your own rating is separate: it changes after each game based on the result against this level and on your move quality.</p></fieldset><p class="replace-note" id="replace-note">Starting a new game replaces the saved game on this device.</p><button class="button primary start-button" type="submit">Start game</button></form></dialog>
   <dialog id="promotion-dialog" aria-labelledby="promotion-title"><h2 id="promotion-title">Promote pawn</h2><p>Choose a piece for your pawn.</p><div id="promotion-options" class="promotion-options"></div><button id="cancel-promotion" class="button secondary">Cancel</button></dialog>
-  <dialog id="resign-dialog" aria-labelledby="resign-title"><h2 id="resign-title">Resign this game?</h2><p>This ends the game as a loss. Your moves will still count toward your performance estimate.</p><div class="training-actions"><button id="cancel-resign" class="button secondary">Keep playing</button><button id="confirm-resign" class="button primary">Resign game</button></div></dialog>
+  <dialog id="resign-dialog" aria-labelledby="resign-title"><h2 id="resign-title">Resign this game?</h2><p>This ends the game as a loss. Your rating will change based on the loss and on your move quality.</p><div class="training-actions"><button id="cancel-resign" class="button secondary">Keep playing</button><button id="confirm-resign" class="button primary">Resign game</button></div></dialog>
   <div class="sr-only" id="announcement" aria-live="polite"></div>
   <dialog id="online" aria-labelledby="online-title">
-    <div class="dialog-top"><h2 id="online-title">Rated chess · 5+0</h2><button id="close-online" class="icon-button" aria-label="Close online play">×</button></div>
+    <div class="dialog-top"><h2 id="online-title">Rated chess · 5+0</h2><button id="close-online" class="icon-button" aria-label="Close online play"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15"/></svg></button></div>
     <form id="online-login">
       <label>Username<input name="username" autocomplete="username" required pattern="[a-zA-Z0-9_]{3,24}" placeholder="3–24 letters, digits or _"></label>
       <label>Password<input type="password" name="password" autocomplete="current-password" required minlength="8" maxlength="72" placeholder="At least 8 characters"></label>
@@ -66,6 +102,29 @@
     <button id="rankings" class="text-button">Leaderboard</button>
     <div id="online-list"></div>
   </dialog>
+  <script>
+    // Light and dark mode switch. The choice is remembered on this device.
+    (function () {
+      var button = document.getElementById('theme-toggle');
+      if (!button) return;
+      function paint() {
+        var dark = document.documentElement.dataset.theme === 'dark';
+        button.setAttribute('aria-pressed', String(dark));
+        button.title = dark ? 'Light mode' : 'Dark mode';
+        button.querySelector('.theme-label').textContent = dark ? 'Light' : 'Dark';
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.content = dark ? '#161512' : '#2e4239';
+      }
+      button.addEventListener('click', function () {
+        var dark = document.documentElement.dataset.theme !== 'dark';
+        if (dark) document.documentElement.dataset.theme = 'dark';
+        else delete document.documentElement.dataset.theme;
+        try { localStorage.setItem('rookwise.theme', dark ? 'dark' : 'light'); } catch (e) {}
+        paint();
+      });
+      paint();
+    })();
+  </script>
   <script type="module" src="/online.js"></script>
 </body>
 </html>

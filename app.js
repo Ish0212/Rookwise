@@ -1,7 +1,7 @@
 import { Chess } from '/vendor/chess.js';
 import { pieces } from './pieces.js';
 import { observeGame, learnedOptions } from './memory.js';
-import { chooseDifficulty, recordCompletedGame, engineOptions, describePartner, mountPersonal, setPracticeRating } from './personal.js';
+import { chooseDifficulty, recordCompletedGame, engineOptions, describePartner, mountPersonal, setPracticeRating, playerRating, ratingResult } from './personal.js';
 
 const $ = (id) => document.getElementById(id);
 const STORAGE_KEY = 'chessai.session.v1';
@@ -23,8 +23,10 @@ let engineError = '';
 let request = null;
 let generation = 0;
 let promotion = null;
-let soundEnabled = false;
-let audioContext;
+const SOUND_KEY = 'chessai.sound.v1';
+let soundEnabled = true;
+try { soundEnabled = localStorage.getItem(SOUND_KEY) !== 'off'; } catch { /* Sound stays on without storage. */ }
+const clips = {};
 let storageAvailable = true;
 let restored = false;
 
@@ -159,13 +161,15 @@ async function reviewPerformance() {
   const key = color + ':' + game.history().join(' ');
   if (reviewedGames.has(key)) return;
   reviewedGames.add(key);
-  const snapshot = { pgn, playerColor: color, difficulty, resigned };
+  const snapshot = { pgn, playerColor: color, difficulty, resigned, opponent: engineOptions().rating };
   observeGame(history(), color, key);
   const moves = history().filter(move => move.color === color);
   if (game.getHeaders().SetUp === '1' || history().length < 8) {
-    performanceStatus = 'Not enough standard-game moves to estimate performance.';
+    performanceStatus = 'Unrated: only standard games of at least eight half-moves change your rating.';
     return;
   }
+  // A finished game restored from storage was rated when it ended.
+  if (ratingResult(color, game.history())) return;
   const sample = moves.length <= 12 ? moves : Array.from({ length: 12 }, (_, i) => moves[Math.floor(i * (moves.length - 1) / 11)]);
   const losses = [];
   const stillCurrent = () => color === playerColor && key === color + ':' + game.history().join(' ');
@@ -200,8 +204,9 @@ async function reviewPerformance() {
     medianLossCp: (losses[Math.floor((losses.length - 1) / 2)] + losses[Math.floor(losses.length / 2)]) / 2,
     samples: losses.length, totalMoves: moves.length,
   } : undefined;
-  recordCompletedGame({ ...snapshot, analysis });
-  update(complete ? `Performance updated from ${losses.length} sampled moves. See Opponent for the change.` : `Analysis interrupted after ${losses.length} moves. Estimate uses the available evidence.`);
+  const change = recordCompletedGame({ ...snapshot, analysis });
+  update(!change ? 'Unrated: games against saved past settings do not change your rating.' :
+    complete ? `Rating updated from the result and ${losses.length} sampled moves.` : `Rating updated. Analysis was interrupted after ${losses.length} moves, so the result counted for more.`);
   if (stillCurrent()) render();
 }
 function render() {
@@ -214,10 +219,20 @@ function render() {
   $('turn-dot').classList.toggle('black', viewingGame().turn() === 'b');
   $('move-number').textContent = `Move ${viewingGame().fen().split(' ')[5]}`;
   $('level-tag').textContent = String(engineOptions().rating || 800);
-  $('session-level').textContent = `${engineOptions().rating || 800} · estimated`;
+  $('session-level').textContent = String(engineOptions().rating || 800);
+  const mine = playerRating();
+  $('session-rating').textContent = `${mine.rating}${mine.provisional ? ' · provisional' : ''}`;
+  const rated = isFinished() ? ratingResult(playerColor, game.history()) : null;
+  $('rating-change').hidden = !rated;
+  if (rated) {
+    $('rating-change').textContent = `${rated.delta > 0 ? '+' : rated.delta < 0 ? '−' : '±'}${Math.abs(rated.delta)} rating · now ${rated.elo}`;
+    $('rating-change').dataset.direction = rated.delta > 0 ? 'gain' : rated.delta < 0 ? 'loss' : 'even';
+    $('rating-detail').textContent = rated.reason || '';
+  }
+  $('rating-detail').hidden = !rated;
   $('performance-status').textContent = performanceStatus;
   $('session-color').textContent = colorName(playerColor);
-  $('player-detail').textContent = `${colorName(playerColor)} pieces · Your perspective`;
+  $('player-detail').textContent = `${colorName(playerColor)} pieces`;
   $('opponent-detail').textContent = `${describePartner()} · ${colorName(playerColor === 'w' ? 'b' : 'w')} pieces`;
   $('engine-indicator').classList.toggle('thinking', busy);
   $('error').hidden = !engineError;
@@ -235,21 +250,30 @@ function cancelEngine() {
   busy = false;
   engineError = '';
 }
-function chime() {
-  if (!soundEnabled) return;
+/* Walnut sound set made by the project owner (see THIRD_PARTY.md).
+   Audio is optional: a blocked or missing clip must never interrupt play. */
+export function sound(name) {
+  if (!soundEnabled || typeof Audio !== 'function') return;
   try {
-    audioContext ||= new (window.AudioContext || window.webkitAudioContext)();
-    audioContext.resume();
-    const oscillator = audioContext.createOscillator();
-    const gain = audioContext.createGain();
-    oscillator.type = 'sine';
-    oscillator.frequency.setValueAtTime(420, audioContext.currentTime);
-    oscillator.frequency.exponentialRampToValueAtTime(280, audioContext.currentTime + .1);
-    gain.gain.setValueAtTime(.05, audioContext.currentTime);
-    gain.gain.exponentialRampToValueAtTime(.001, audioContext.currentTime + .12);
-    oscillator.connect(gain).connect(audioContext.destination);
-    oscillator.start(); oscillator.stop(audioContext.currentTime + .13);
+    const clip = clips[name] ||= new Audio(`/sounds/${name}.wav`);
+    clip.currentTime = 0;
+    const playing = clip.play();
+    if (playing && typeof playing.catch === 'function') playing.catch(() => {});
   } catch { /* Audio is an optional enhancement. */ }
+}
+/* One sound per move, the most significant event winning. */
+function moveSound(move) {
+  if (game.isCheckmate()) sound('Checkmate');
+  else if (game.isGameOver()) sound('GameEnd');
+  else if (game.isCheck()) sound('Check');
+  else if (move.promotion) sound('Promotion');
+  else if (move.san.startsWith('O-O')) sound('Castling');
+  else sound(move.captured ? 'Capture' : 'Move');
+}
+function renderSoundButton() {
+  $('sound').setAttribute('aria-pressed', String(soundEnabled));
+  $('sound').setAttribute('aria-label', `Turn sound ${soundEnabled ? 'off' : 'on'}`);
+  $('sound').title = `Sound ${soundEnabled ? 'on' : 'off'}`;
 }
 async function askEngine() {
   if (busy || isFinished() || game.turn() === playerColor) return;
@@ -273,7 +297,7 @@ async function askEngine() {
     try { move = game.move({ from: result.move.slice(0,2), to: result.move.slice(2,4), ...(result.move[4] ? { promotion: result.move[4] } : {}) }); }
     catch { throw new Error('The engine returned an illegal move.'); }
     if (!move) throw new Error('The engine returned an illegal move.');
-    chime();
+    moveSound(move);
     save();
   } catch (error) {
     if (currentGeneration !== generation) return;
@@ -290,7 +314,7 @@ function makeMove(from, to, promoted) {
     if (!move) return;
     selected = null;
     engineError = '';
-    chime();
+    moveSound(move);
     save();
     render();
     void askEngine();
@@ -369,6 +393,7 @@ $('setup-form').addEventListener('submit', (event) => {
   reviewPly = null;
   promotion = null;
   $('setup-dialog').close();
+  sound('GameStart');
   save();
   render();
   void askEngine();
@@ -387,14 +412,13 @@ $('previous').addEventListener('click', () => review(positionPly() - 1));
 $('next').addEventListener('click', () => { const next = positionPly() + 1; review(next >= history().length ? null : next); });
 $('last').addEventListener('click', () => review(null));
 $('return-live').addEventListener('click', () => review(null));
-$('flip').addEventListener('click', () => { orientation = orientation === 'w' ? 'b' : 'w'; save(); renderBoard(); });
 $('sound').addEventListener('click', () => {
   soundEnabled = !soundEnabled;
-  $('sound').setAttribute('aria-pressed', String(soundEnabled));
-  $('sound').setAttribute('aria-label', `Turn sound ${soundEnabled ? 'off' : 'on'}`);
-  $('sound').title = `Sound ${soundEnabled ? 'on' : 'off'}`;
-  chime();
+  try { localStorage.setItem(SOUND_KEY, soundEnabled ? 'on' : 'off'); } catch { /* The choice lasts for this visit only. */ }
+  renderSoundButton();
+  sound('Move');
 });
+$('flip').addEventListener('click', () => { orientation = orientation === 'w' ? 'b' : 'w'; save(); renderBoard(); });
 $('takeback').addEventListener('click', () => {
   if (!history().length) return;
   cancelEngine();
@@ -419,6 +443,7 @@ $('confirm-resign').addEventListener('click', () => {
   selected = null;
   reviewPly = null;
   game.header('Result', playerColor === 'w' ? '0-1' : '1-0', 'Termination', 'resignation');
+  sound('GameEnd');
   save(); render();
 });
 $('export').addEventListener('click', () => {
@@ -434,6 +459,7 @@ $('export').addEventListener('click', () => {
   save();
 });
 restore();
+renderSoundButton();
 save();
 render();
 mountPersonal();
