@@ -219,3 +219,29 @@ test('mounted numeric input applies its bounds and restores invalid entries', as
     assert.equal(profile.namespace.engineOptions().rating, Number(expected));
   }
 });
+
+test('analysis uses the finished game eligibility even after changing opponents', async () => {
+  const chess = new Chess();
+  for (const move of ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Nf6', 'd3', 'Bc5']) chess.move(move);
+  const game = { pgn: chess.pgn(), playerColor: 'w', resigned: true };
+  const { api } = await loadProfile({ results: [], snapshots: [{ id: 'old', rating: 900 }], past: 'old' });
+  const past = api.ratingContext();
+  api.setPracticeRating(1100);
+  assert.equal(api.recordCompletedGame({ ...game, ...past }), null);
+  assert.equal(api.playerRating().games, 0);
+  const normal = api.ratingContext();
+  const restored = await loadProfile({ results: [], snapshots: [{ id: 'old', rating: 900 }], past: 'old' });
+  assert.equal(restored.api.recordCompletedGame({ ...game, ...normal }).opponent, 1100);
+  assert.equal(restored.api.playerRating().games, 1);
+});
+
+test('the rating floor and ceiling never count as move quality', async () => {
+  const { api } = await loadProfile();
+  for (const [rating, score, loss, adjustment] of [[400, 0, 300, 40], [2200, 1, 0, -40]]) {
+    const result = api.calibrate({ rating, opponent: rating, score, analysis: quality(loss, loss) });
+    assert.equal(result.qualityDelta, 0);
+    assert.equal(result.limitDelta, adjustment);
+    assert.equal(result.delta, 0);
+    assert.match(result.reason, /Rating limit adjustment/);
+  }
+});

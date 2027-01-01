@@ -51,12 +51,16 @@ export function calibrate({ rating = 800, opponent, score = .5, analysis, games 
   const robustLossCp = .75 * median + .25 * cappedMean;
   const performance = clamp(2200 - 500 * Math.log2(1 + robustLossCp / 15), MIN_RATING, MAX_RATING);
   const qualityChange = k * confidence * (2 * expectedScore(performance, current) - 1);
-  const next = ratingValue(current + Math.round(resultChange + qualityChange));
+  const rawDelta = Math.round(resultChange + qualityChange);
+  const next = ratingValue(current + rawDelta);
   const delta = next - current;
   const resultDelta = Math.round(resultChange);
-  return { rating: next, delta, resultDelta, qualityDelta: delta - resultDelta, k: Math.round(k), expected,
+  const qualityDelta = rawDelta - resultDelta;
+  const limitDelta = delta - rawDelta;
+  const limitNote = limitDelta ? ` Rating limit adjustment: ${signed(limitDelta)}.` : '';
+  return { rating: next, delta, resultDelta, qualityDelta, limitDelta, k: Math.round(k), expected,
     opponent: level, confidence, samples, robustLossCp, performance: Math.round(performance),
-    reason: `${outcome} against a ${level} opponent: ${signed(resultDelta)}. Move quality resembled about ${Math.round(performance)} play (${samples} of ${Math.floor(analysis.totalMoves)} moves analyzed): ${signed(delta - resultDelta)}. ${pace}` };
+    reason: `${outcome} against a ${level} opponent: ${signed(resultDelta)}. Move quality resembled about ${Math.round(performance)} play (${samples} of ${Math.floor(analysis.totalMoves)} moves analyzed): ${signed(qualityDelta)}.${limitNote} ${pace}` };
 }
 
 let state = { adaptive: true, style: 'balanced', rating: 800, elo: 800, played: 0, results: [], snapshots: [], past: '', lastChange: null };
@@ -107,12 +111,13 @@ export function setPracticeRating(value) {
 export function describePartner() {
   return `${snapshot() ? 'Past opponent settings' : 'Opponent level'} · ${engineOptions().rating}`;
 }
-export function recordCompletedGame({ pgn, playerColor, difficulty, resigned = false, analysis, opponent } = {}) {
+export function ratingContext() { return { opponent: engineOptions().rating, rated: !state.past }; }
+export function recordCompletedGame({ pgn, playerColor, difficulty, resigned = false, analysis, opponent, rated = !state.past } = {}) {
   if (!['w', 'b'].includes(playerColor)) return null;
   const game = new Chess();
   try { game.loadPgn(pgn); } catch { return null; }
   const moves = game.history();
-  if ((!game.isGameOver() && !resigned) || game.getHeaders().SetUp === '1' || moves.length < 8 || state.past) return null;
+  if ((!game.isGameOver() && !resigned) || game.getHeaders().SetUp === '1' || moves.length < 8 || !rated) return null;
   const identity = playerColor + ':' + moves.join(' ');
   if (state.results.some(item => item.identity === identity)) return null;
   const score = resigned ? 0 : game.isDraw() ? .5 : game.turn() === playerColor ? 0 : 1;

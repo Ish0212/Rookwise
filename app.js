@@ -1,7 +1,7 @@
 import { Chess } from '/vendor/chess.js';
 import { pieces } from './pieces.js';
 import { observeGame, learnedOptions } from './memory.js';
-import { chooseDifficulty, recordCompletedGame, engineOptions, describePartner, mountPersonal, setPracticeRating, playerRating, ratingResult } from './personal.js';
+import { chooseDifficulty, recordCompletedGame, ratingContext, engineOptions, describePartner, mountPersonal, setPracticeRating, playerRating, ratingResult } from './personal.js';
 
 const $ = (id) => document.getElementById(id);
 const STORAGE_KEY = 'chessai.session.v1';
@@ -161,7 +161,7 @@ async function reviewPerformance() {
   const key = color + ':' + game.history().join(' ');
   if (reviewedGames.has(key)) return;
   reviewedGames.add(key);
-  const snapshot = { pgn, playerColor: color, difficulty, resigned, opponent: engineOptions().rating };
+  const snapshot = { pgn, playerColor: color, difficulty, resigned, ...ratingContext() };
   observeGame(history(), color, key);
   const moves = history().filter(move => move.color === color);
   if (game.getHeaders().SetUp === '1' || history().length < 8) {
